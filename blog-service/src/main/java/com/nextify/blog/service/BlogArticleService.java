@@ -14,6 +14,8 @@ public interface BlogArticleService extends IService<BlogArticle> {
 
     Page<ArticleListItemVO> getHomeArticles(long pageNum, long pageSize, Integer status);
 
+    Page<ArticleListItemVO> getAdminArticles(long pageNum, long pageSize, Integer status, Long categoryId, Integer isTop, String keyword);
+
     /**
      * 搜索文章
      * @param keyword 关键词

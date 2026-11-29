@@ -64,39 +64,70 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
         Page<BlogArticle> articlePage = this.page(page, new LambdaQueryWrapper<BlogArticle>()
                 .eq(BlogArticle::getStatus, null == status ? PublishStatusEnum.PUBLISHED.getCode() : status)
                 .eq(BlogArticle::getIsTop, 0)
+                .select(BlogArticle.class, info -> !"content".equals(info.getColumn())
+                    && !"content_html".equals(info.getColumn()))
                 .orderByDesc(BlogArticle::getIsTop)
                 .orderByDesc(BlogArticle::getCreateTime));
+        return toArticleListItemPage(articlePage, pageNum, pageSize);
+    }
+
+    @Override
+    public Page<ArticleListItemVO> getAdminArticles(long pageNum, long pageSize, Integer status, Long categoryId, Integer isTop, String keyword) {
+        Page<BlogArticle> page = new Page<>(pageNum, pageSize);
+        LambdaQueryWrapper<BlogArticle> wrapper = new LambdaQueryWrapper<BlogArticle>()
+                .select(BlogArticle.class, info -> !"content".equals(info.getColumn())
+                    && !"content_html".equals(info.getColumn()))
+                .eq(status != null, BlogArticle::getStatus, status)
+                .eq(categoryId != null, BlogArticle::getCategoryId, categoryId)
+                .eq(isTop != null, BlogArticle::getIsTop, isTop);
+        if (StringUtils.hasText(keyword)) {
+            String kw = keyword.trim();
+            wrapper.and(w -> w.like(BlogArticle::getTitle, kw).or().like(BlogArticle::getSummary, kw));
+        }
+        wrapper.orderByDesc(BlogArticle::getIsTop)
+               .orderByDesc(BlogArticle::getCreateTime);
+        Page<BlogArticle> articlePage = this.page(page, wrapper);
+        return toArticleListItemPage(articlePage, pageNum, pageSize);
+    }
+
+    private Page<ArticleListItemVO> toArticleListItemPage(Page<BlogArticle> articlePage, long pageNum, long pageSize) {
         Map<Long, String> categoryMap = buildCategoryMap(articlePage.getRecords());
         Map<Long, List<String>> articleTags = buildArticleTagNameMap(articlePage.getRecords());
-        List<ArticleListItemVO> voList = articlePage.getRecords().stream().map(article -> {
-            ArticleListItemVO vo = new ArticleListItemVO();
-            vo.setId(article.getId());
-            vo.setTitle(article.getTitle());
-            vo.setSubtitle(article.getSubtitle());
-            vo.setSummary(article.getSummary());
-            vo.setAuthor(article.getAuthor());
-            vo.setCoverImg(article.getCoverImg());
-            vo.setCardStyle(article.getCardStyle());
-            vo.setViewCount(article.getViewCount());
-            vo.setIsTop(article.getIsTop());
-            vo.setStatus(article.getStatus());
-            vo.setCreateTime(article.getCreateTime());
-            vo.setCategoryId(article.getCategoryId());
-            vo.setCategoryName(categoryMap.get(article.getCategoryId()));
-            vo.setTagNames(articleTags.getOrDefault(article.getId(), new ArrayList<>()));
-            return vo;
-        }).collect(Collectors.toList());
+        List<ArticleListItemVO> voList = articlePage.getRecords().stream()
+                .map(article -> toArticleListItemVO(article, categoryMap, articleTags))
+                .collect(Collectors.toList());
 
         Page<ArticleListItemVO> result = new Page<>(pageNum, pageSize, articlePage.getTotal());
         result.setRecords(voList);
         return result;
     }
 
+    private ArticleListItemVO toArticleListItemVO(BlogArticle article, Map<Long, String> categoryMap, Map<Long, List<String>> articleTags) {
+        ArticleListItemVO vo = new ArticleListItemVO();
+        vo.setId(article.getId());
+        vo.setTitle(article.getTitle());
+        vo.setSubtitle(article.getSubtitle());
+        vo.setSummary(article.getSummary());
+        vo.setAuthor(article.getAuthor());
+        vo.setCoverImg(article.getCoverImg());
+        vo.setCardStyle(article.getCardStyle());
+        vo.setViewCount(article.getViewCount());
+        vo.setIsTop(article.getIsTop());
+        vo.setStatus(article.getStatus());
+        vo.setCreateTime(article.getCreateTime());
+        vo.setCategoryId(article.getCategoryId());
+        vo.setCategoryName(categoryMap.get(article.getCategoryId()));
+        vo.setTagNames(articleTags.getOrDefault(article.getId(), new ArrayList<>()));
+        return vo;
+    }
+
     @Override
     public Page<ArticleListItemVO> searchArticles(String keyword, long pageNum, long pageSize) {
         Page<BlogArticle> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<BlogArticle> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(BlogArticle::getStatus, PublishStatusEnum.PUBLISHED.getCode()); // 只搜索已发布的文章
+        queryWrapper.eq(BlogArticle::getStatus, PublishStatusEnum.PUBLISHED.getCode())
+            .select(BlogArticle.class, info -> !"content".equals(info.getColumn())
+                && !"content_html".equals(info.getColumn()));
         if (StringUtils.hasText(keyword)) {
             // 使用 MySQL 全文检索语法。注意：{0} 会被安全地替换
             // 这里使用了 boolean mode 以便更好地匹配短语
@@ -311,18 +342,35 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
     public List<ArticleListItemVO> getTrending(int limit) {
         LambdaQueryWrapper<BlogArticle> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogArticle::getStatus, PublishStatusEnum.PUBLISHED.getCode())
-               .isNotNull(BlogArticle::getCreateTime);
+                .isNotNull(BlogArticle::getCreateTime)
+                .select(BlogArticle.class, info -> !"content".equals(info.getColumn())
+                    && !"content_html".equals(info.getColumn()));
         List<BlogArticle> allArticles = this.list(wrapper);
 
-        Map<Long, Long> commentCountMap = allArticles.stream()
-                .collect(Collectors.toMap(
-                        BlogArticle::getId,
-                        article -> commentMapper.selectCount(
-                                new LambdaQueryWrapper<BlogComment>()
-                                        .eq(BlogComment::getArticleId, article.getId())
-                                        .eq(BlogComment::getStatus, 1)
-                        )
-                ));
+//        Map<Long, Long> commentCountMap = allArticles.stream()
+//                .collect(Collectors.toMap(
+//                        BlogArticle::getId,
+//                        article -> commentMapper.selectCount(
+//                                new LambdaQueryWrapper<BlogComment>()
+//                                        .eq(BlogComment::getArticleId, article.getId())
+//                                        .eq(BlogComment::getStatus, 1)
+//                        )
+//                ));
+
+        Map<Long, Long> commentCountMap = new HashMap<>();
+        List<Map<String, Object>> rows = commentMapper.selectMaps(
+            new QueryWrapper<BlogComment>()
+                .select("article_id", "COUNT(*) AS cnt")
+                .eq("status", 1)
+                .groupBy("article_id")
+        );
+        for (Map<String, Object> row : rows) {
+            Object aid = row.get("article_id");
+            Object cnt = row.get("cnt");
+            if (aid != null && cnt != null) {
+                commentCountMap.put(((Number) aid).longValue(), ((Number) cnt).longValue());
+            }
+        }
 
         LocalDateTime now = LocalDateTime.now();
         List<BlogArticle> sorted = allArticles.stream()
@@ -368,6 +416,8 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
     public List<ArticleListItemVO> getFeatured(int limit, int offset) {
         LambdaQueryWrapper<BlogArticle> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(BlogArticle::getStatus, PublishStatusEnum.PUBLISHED.getCode())
+               .select(BlogArticle.class, info -> !"content".equals(info.getColumn())
+                    && !"content_html".equals(info.getColumn()))
                .orderByDesc(BlogArticle::getIsTop)
                .orderByDesc(BlogArticle::getCreateTime)
                .last("LIMIT " + offset + ", " + limit);
