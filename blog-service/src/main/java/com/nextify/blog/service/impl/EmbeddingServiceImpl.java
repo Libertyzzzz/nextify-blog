@@ -1,18 +1,22 @@
 package com.nextify.blog.service.impl;
 
+import cn.hutool.extra.template.engine.wit.WitTemplate;
 import com.alibaba.dashscope.embeddings.TextEmbeddingResultItem;
+import com.nextify.blog.common.exception.BusinessException;
 import com.nextify.blog.common.properties.AIAssistantProperty;
+import com.nextify.blog.common.properties.AiGatewayProperties;
 import com.nextify.blog.common.third.AliCloudComponent;
+import com.nextify.blog.service.EmbeddingProvider;
 import com.nextify.blog.service.EmbeddingService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
+import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * 阿里云 Dashscope Embedding 实现
@@ -22,19 +26,25 @@ import java.util.Optional;
 @Slf4j
 public class EmbeddingServiceImpl implements EmbeddingService {
 
-    @Resource
-    private AliCloudComponent aliCloudComponent;
+    private final Map<String, EmbeddingProvider> embeddingProviderMap;
+    private final AiGatewayProperties aiGatewayProperties;
+    public EmbeddingServiceImpl(List<EmbeddingProvider> providers,
+                                AiGatewayProperties aiGatewayProperties){
+        this.embeddingProviderMap = providers.stream()
+            .collect(Collectors.toMap(
+                item -> item.getProviderName().toLowerCase(),
+                item -> item
+            ));
 
-    @Resource
-    private AIAssistantProperty aiAssistantProperty;
+        this.aiGatewayProperties = aiGatewayProperties;
+    }
+
 
     @Override
     public List<Float> embed(String text) {
-        if (!CollectionUtils.isEmpty(Collections.singletonList(text))) {
-            List<List<Float>> batchRes = embedBatch(Collections.singletonList(text));
-            if (!CollectionUtils.isEmpty(batchRes)) {
-                return batchRes.get(0);
-            }
+        List<List<Float>> batchRes = embedBatch(Collections.singletonList(text));
+        if (!CollectionUtils.isEmpty(batchRes)) {
+            return batchRes.get(0);
         }
         return List.of();
     }
@@ -44,35 +54,18 @@ public class EmbeddingServiceImpl implements EmbeddingService {
         if (CollectionUtils.isEmpty(texts)) {
             return Collections.emptyList();
         }
-
-        // Dashscope 单批次支持最多 25 条，进行分批处理
-        int batchSize = 25;
-        List<List<Float>> results = new java.util.ArrayList<>(texts.size());
-
+        AiGatewayProperties.EmbeddingConfig embeddingConfig = aiGatewayProperties.getEmbedding();
+        EmbeddingProvider embeddingProvider = embeddingProviderMap.get(embeddingConfig.getProvider());
+        if(embeddingProvider == null)
+            throw new BusinessException("Unsupported embedding provider: Gemini embedding");
+        int batchSize = Math.max(1, embeddingProvider.getMaxBatchSize()) ;
+        List<List<Float>> res = new ArrayList<>(texts.size());
         for (int i = 0; i < texts.size(); i += batchSize) {
-            int end = Math.min(i + batchSize, texts.size());
-            List<String> batch = texts.subList(i, end);
-
-            List<TextEmbeddingResultItem> items = aliCloudComponent.textToEmbeddingBatch(batch);
-            if (CollectionUtils.isEmpty(items)) {
-                log.warn("Text to Embedding batch failed for size={}", batch.size());
-                for (int k = 0; k < batch.size(); k++) {
-                    results.add(Collections.emptyList());
-                }
-                continue;
-            }
-
-            for (TextEmbeddingResultItem item : items) {
-                List<Double> doubleList = item.getEmbedding();
-                if (CollectionUtils.isEmpty(doubleList)) {
-                    results.add(Collections.emptyList());
-                } else {
-                    results.add(doubleList.stream().map(Double::floatValue).toList());
-                }
-            }
+            List<String> batch = texts.subList(i, Math.min(i + batchSize, texts.size()));
+            res.addAll(embeddingProvider.embedBatch(batch, embeddingConfig.getModel(), embeddingConfig.getDimension()));
         }
 
-        log.info("Embedding 向量化完成: 输入 {} 条文本，产出 {} 条向量", texts.size(), results.size());
-        return results;
+        log.info("Embedding 向量化完成: 输入 {} 条文本，产出 {} 条向量", texts.size(), res.size());
+        return res;
     }
 }

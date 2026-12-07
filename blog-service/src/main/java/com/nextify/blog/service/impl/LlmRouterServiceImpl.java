@@ -1,9 +1,19 @@
 package com.nextify.blog.service.impl;
 
+import com.nextify.blog.common.properties.AIAssistantProperty;
+import com.nextify.blog.common.properties.AiGatewayProperties;
+import com.nextify.blog.dto.LlmRouteTarget;
 import com.nextify.blog.enums.LlmModelEnum;
 import com.nextify.blog.enums.LlmProviderEnum;
 import com.nextify.blog.service.LlmRouterService;
+import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * LLM 路由服务实现类。
@@ -20,12 +30,14 @@ import org.springframework.stereotype.Service;
 @Service
 public class LlmRouterServiceImpl implements LlmRouterService {
 
+    @Resource
+    private AiGatewayProperties properties;
+
     @Override
     public String resolveModel(String action) {
-        // 根据 action 路由到不同的模型
-        //
+        List<LlmRouteTarget> chain = resolveRouteChain(action);
 
-        return LlmModelEnum.QWEN_PLUS.getModelName(); // 默认模型
+        return !chain.isEmpty() ? chain.get(0).getModel() : properties.getDefaultModel(); // 默认模型
     }
 
     @Override
@@ -39,6 +51,58 @@ public class LlmRouterServiceImpl implements LlmRouterService {
         } else if (modelName.startsWith("qwen")) { // 通义千问模型
             return LlmProviderEnum.ALIYUN.getProviderName();
         }
-        return LlmProviderEnum.ALIYUN.getProviderName(); // 默认 Provider
+        return properties.getDefaultProvider(); // 默认 Provider
     }
+
+    @Override
+    public List<LlmRouteTarget> resolveRouteChain(String action) {
+        List<LlmRouteTarget> chain = new ArrayList<>();
+        Set<String> seenProviders = new LinkedHashSet<>();
+        LlmRouteTarget primary = parsePrimary(action);
+        if(isProviderAvailable(primary.getProvider())){
+            chain.add(primary);
+            seenProviders.add(primary.getProvider());
+        }
+
+        // 追加配置的降级备选链
+        if(properties.getFallbackProviders() != null){
+            for(String fallbackProvider : properties.getFallbackProviders()){
+                if(!StringUtils.hasText((fallbackProvider)) || seenProviders.contains(fallbackProvider))
+                    continue;
+                if(isProviderAvailable(fallbackProvider)){
+                    AiGatewayProperties.ProviderConfig config = properties.getProviders().get(fallbackProvider);
+                    String fallbackModel = StringUtils.hasText(config.getDefaultModel())
+                            ? config.getDefaultModel()
+                            : properties.getDefaultModel();
+                    chain.add(new LlmRouteTarget(fallbackProvider, fallbackModel));
+                    seenProviders.add(fallbackProvider);
+                }
+            }
+        }
+        return chain;
+    }
+
+    private LlmRouteTarget parsePrimary(String action){
+        String rule = (StringUtils.hasText(action) && properties.getRouting() != null)
+            ? properties.getRouting().get(action)
+            : null;
+        if(StringUtils.hasText(rule) && rule.contains(":")) {
+            String[] parts = rule.split(":", 2);
+            if (StringUtils.hasText(parts[0]) && StringUtils.hasText(parts[1])) {
+                return new LlmRouteTarget(parts[0], parts[1]);
+            }
+        }
+        return new LlmRouteTarget(properties.getDefaultProvider(), properties.getDefaultModel());
+
+
+
+    }
+
+    private boolean isProviderAvailable(String providerName){
+        if(!StringUtils.hasText(providerName) || properties.getProviders() == null)
+            return false;
+        AiGatewayProperties.ProviderConfig config = properties.getProviders().get(providerName);
+        return config != null && config.isEnabled() && StringUtils.hasText(config.getApiKey());
+    }
+
 }

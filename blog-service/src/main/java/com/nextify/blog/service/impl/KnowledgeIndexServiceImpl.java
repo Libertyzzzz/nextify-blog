@@ -6,6 +6,7 @@ import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.Encoding;
 import com.knuddels.jtokkit.api.EncodingRegistry;
 import com.knuddels.jtokkit.api.EncodingType;
+import com.nextify.blog.common.properties.AiGatewayProperties;
 import com.nextify.blog.entity.BlogArticle;
 import com.nextify.blog.entity.KnowledgeChunk;
 import com.nextify.blog.enums.PublishStatusEnum;
@@ -52,6 +53,9 @@ public class KnowledgeIndexServiceImpl implements KnowledgeIndexService {
 
     @Resource
     private RAGRetrieverService ragRetrieverService;
+
+    @Resource
+    private AiGatewayProperties aiGatewayProperties;
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
@@ -175,9 +179,21 @@ public class KnowledgeIndexServiceImpl implements KnowledgeIndexService {
             }
         }
         Long totalChunks = knowledgeChunkMapper.countTotalValidChunks();
+        Long publishedArticleCount = blogArticleMapper.selectCount(
+                new LambdaQueryWrapper<BlogArticle>()
+                        .eq(BlogArticle::getStatus, PublishStatusEnum.PUBLISHED.getCode())
+        );
+        Long totalArticleCount = blogArticleMapper.selectCount(null);
+        AiGatewayProperties.EmbeddingConfig emb = aiGatewayProperties != null ? aiGatewayProperties.getEmbedding() : null;
+
         stats.put("chunkCounts", chunkMap);
         stats.put("totalChunks", totalChunks != null ? totalChunks : 0);
         stats.put("indexedArticleCount", chunkMap.size());
+        stats.put("publishedArticleCount", publishedArticleCount != null ? publishedArticleCount : 0L);
+        stats.put("totalArticleCount", totalArticleCount != null ? totalArticleCount : 0L);
+        stats.put("embeddingProvider", emb != null && StringUtils.hasText(emb.getProvider()) ? emb.getProvider() : "");
+        stats.put("embeddingModel", emb != null && StringUtils.hasText(emb.getModel()) ? emb.getModel() : "");
+        stats.put("embeddingDimension", emb != null ? emb.getDimension() : 0);
         return stats;
     }
 

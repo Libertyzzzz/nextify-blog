@@ -1,5 +1,7 @@
 package com.nextify.blog.service;
 
+import com.nextify.blog.common.properties.AiGatewayProperties;
+
 import java.util.List;
 
 /**

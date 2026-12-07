@@ -33,16 +33,15 @@ public class AIAssistantController {
     /**
      * 通用接口 无状态
      * @param request
-     * @param conversationId
+     *
      * @return
      */
     @RequiredLogin // 需要登录
     @RateLimiter(time = 5, count = 2)
     @PostMapping("/chat")
-    public Result<AIChatVo> chat(@RequestBody AIChatDto request,
-                                 @RequestBody(required = false) String conversationId){
+    public Result<AIChatVo> chat(@RequestBody AIChatDto request ){
         // 保持原有业务逻辑不变
-        return Result.success(agentChatService.chat(conversationId, request));
+        return Result.success(agentChatService.chat(null, request));
     }
 
     /**

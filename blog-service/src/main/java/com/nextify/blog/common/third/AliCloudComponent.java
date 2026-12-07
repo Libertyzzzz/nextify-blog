@@ -15,7 +15,9 @@ import com.alibaba.dashscope.utils.Constants;
 import com.nextify.blog.common.ResultCode;
 import com.nextify.blog.common.exception.BusinessException;
 import com.nextify.blog.common.properties.AIAssistantProperty;
+import com.nextify.blog.common.properties.AiGatewayProperties;
 import com.nextify.blog.dto.AIChatDto;
+import com.nextify.blog.enums.LlmProviderEnum;
 import com.nextify.blog.vo.AIChatVo;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -34,18 +36,18 @@ import java.util.Optional;
 public class AliCloudComponent {
 
     @Resource
-    private AIAssistantProperty aiAssistantProperty;
+    private AiGatewayProperties aiGatewayProperties;
 
-    static {
-        Constants.baseHttpApiUrl= "https://llm-wgwccf801w53j5be.cn-beijing.maas.aliyuncs.com/api/v1";
-    }
+
+
+    private static final String PROVIDER = LlmProviderEnum.ALIYUN.getProviderName();
 
 
     public AIChatVo callWithMessage(AIChatDto request){
         GenerationResult response;
 
         try {
-            Generation gen = new Generation(Protocol.HTTP.getValue(), aiAssistantProperty.getBaseUrl());
+            Generation gen = new Generation(Protocol.HTTP.getValue(), aiGatewayProperties.getProviders().get(PROVIDER).getBaseUrl());
 
             Message systemMsg = Message.builder()
                 .role(Role.SYSTEM.getValue())
@@ -57,9 +59,9 @@ public class AliCloudComponent {
                 .build();
             GenerationParam param = GenerationParam.builder()
                 // 若没有配置环境变量，请用阿里云百炼API Key将下行替换为：.apiKey("sk-xxx")
-                .apiKey(aiAssistantProperty.getApiKey())
+                .apiKey(aiGatewayProperties.getProviders().get(PROVIDER).getApiKey())
                 // 模型列表：https://help.aliyun.com/model-studio/getting-started/models
-                .model(aiAssistantProperty.getModel())
+                .model(aiGatewayProperties.getProviders().get(PROVIDER).getDefaultModel())
                 .messages(Arrays.asList(systemMsg, userMsg))
                 .resultFormat(GenerationParam.ResultFormat.MESSAGE)
                 .build();
@@ -97,9 +99,9 @@ public class AliCloudComponent {
      */
     public GenerationResult callWithDashscopeMessages(List<Message> dashscopeMessages, String modelToUse) {
         try {
-            Generation gen = new Generation(Protocol.HTTP.getValue(), aiAssistantProperty.getBaseUrl());
+            Generation gen = new Generation(Protocol.HTTP.getValue(), aiGatewayProperties.getProviders().get(PROVIDER).getBaseUrl());
             GenerationParam param = GenerationParam.builder()
-                .apiKey(aiAssistantProperty.getApiKey())
+                .apiKey(aiGatewayProperties.getProviders().get(PROVIDER).getApiKey())
                 .model(modelToUse)
                 .messages(dashscopeMessages)
                 .resultFormat(GenerationParam.ResultFormat.MESSAGE)
@@ -138,11 +140,11 @@ public class AliCloudComponent {
         }
         try {
             TextEmbeddingParam.TextEmbeddingParamBuilder<?, ?> builder = TextEmbeddingParam.builder()
-                    .model(aiAssistantProperty.getEmbeddingModel())
+                    .model(aiGatewayProperties.getEmbedding().getModel())
                     .texts(texts);
 
-            if (StringUtils.hasText(aiAssistantProperty.getApiKey())) {
-                builder.apiKey(aiAssistantProperty.getApiKey());
+            if (StringUtils.hasText(aiGatewayProperties.getProviders().get(PROVIDER).getApiKey())) {
+                builder.apiKey(aiGatewayProperties.getProviders().get(PROVIDER).getApiKey());
             }
 
             TextEmbedding textEmbedding = new TextEmbedding();

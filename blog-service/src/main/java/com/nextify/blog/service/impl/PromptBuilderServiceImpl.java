@@ -13,6 +13,7 @@ import com.nextify.blog.mapper.AgentMessageMapper;
 import com.nextify.blog.service.ContentService; // 导入 ContentService
 import com.nextify.blog.service.PromptBuilderService;
 import com.nextify.blog.service.PromptService;
+import com.nextify.blog.service.RAGRetrieverService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
@@ -149,7 +150,7 @@ public class PromptBuilderServiceImpl implements PromptBuilderService {
             }
 
             StringBuilder context = new StringBuilder();
-            for (com.nextify.blog.service.RAGRetrieverService.KnowledgeSnippet snippet : snippets) {
+            for (RAGRetrieverService.KnowledgeSnippet snippet : snippets) {
                 context.append("### 来源：《").append(snippet.articleTitle()).append("》\n")
                         .append(snippet.content()).append("\n\n");
             }

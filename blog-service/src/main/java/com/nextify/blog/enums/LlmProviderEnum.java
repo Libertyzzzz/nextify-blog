@@ -8,8 +8,8 @@ public enum LlmProviderEnum {
 
     ALIYUN("aliyun"),
     OPENAI("openai"),
-    DEEPSEEK("deepseek");
-
+    DEEPSEEK("deepseek"),
+    GEMINI("gemini");
     @JsonValue
     private final String providerName;
 

@@ -7,22 +7,18 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.conditions.update.LambdaUpdateChainWrapper;
 import com.baomidou.mybatisplus.extension.conditions.update.UpdateChainWrapper;
 import com.nextify.blog.common.context.UserContextHolder;
+import com.nextify.blog.common.exception.BusinessException;
 import com.nextify.blog.dto.AgentChatRequest;
+import com.nextify.blog.dto.AgentUsageLogDto;
 import com.nextify.blog.dto.LlmMessage;
 import com.nextify.blog.dto.LlmRequest; // 导入 LlmRequest
+import com.nextify.blog.dto.LlmRouteTarget;
 import com.nextify.blog.entity.AgentConversation;
 import com.nextify.blog.entity.AgentMessage;
 import com.nextify.blog.entity.AgentQuota;
-import com.nextify.blog.entity.AgentUsageLog;
-import com.nextify.blog.enums.AgentRoleEnum;
 import com.nextify.blog.mapper.AgentConversationMapper;
 import com.nextify.blog.mapper.AgentMessageMapper;
-import com.nextify.blog.mapper.AgentUsageLogMapper;
-import com.nextify.blog.service.ConversationChatService;
-import com.nextify.blog.service.LlmProvider; // 导入 LlmProvider
-import com.nextify.blog.service.LlmRouterService; // 导入 LlmRouterService
-import com.nextify.blog.service.PromptBuilderService;
-import com.nextify.blog.service.QuotaService;
+import com.nextify.blog.service.*;
 import com.nextify.blog.vo.AgentChatResponseVo;
 import com.nextify.blog.vo.AgentMessageVo;
 import com.nextify.blog.vo.LlmResponse; // 导入 LlmResponse
@@ -31,11 +27,10 @@ import jakarta.annotation.Resource;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map; // 导入 Map
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -48,7 +43,7 @@ public class ConversationChatServiceImpl implements ConversationChatService {
     private AgentMessageMapper agentMessageMapper;
 
     @Resource
-    private AgentUsageLogMapper agentUsageLogMapper;
+    private AgentUsageLogService agentUsageLogService;
 
     @Resource
     private QuotaService quotaService;
@@ -57,13 +52,15 @@ public class ConversationChatServiceImpl implements ConversationChatService {
     private PromptBuilderService promptBuilderService;
 
     @Resource
-    private LlmRouterService llmRouterService;
+    private AgentMessageService agentMessageService;
 
     @Resource
-    private Map<String, LlmProvider> llmProviderMap;
+    private LlmGatewayService llmGatewayService;
+
+    @Resource
+    private TransactionTemplate transactionTemplate;
 
     @Override
-    @Transactional
     public AgentChatResponseVo chat(String conversationId, AgentChatRequest request) {
 
         Long userId = UserContextHolder.getUserId();
@@ -74,108 +71,71 @@ public class ConversationChatServiceImpl implements ConversationChatService {
 
         if (conversation == null) {
 
-            throw new RuntimeException("Conversation not found.");
+            throw new BusinessException("Conversation not found.");
         }
-
+        if(!quotaService.hasAvailableQuota(userId)){
+            throw new BusinessException("You have ran out of your quota, please recharge");
+        }
         // 拼装 Prompt
         List<LlmMessage> llmMessages = promptBuilderService.buildPromptMessages(userId, conversationId, request);
 
-        // 路由到合适 Provider / Model
-        String model = llmRouterService.resolveModel(request.getAction());
-        String providerName = llmRouterService.resolveProvider(model);
-        LlmProvider llmProvider = llmProviderMap.get(providerName);
 
-        if (llmProvider == null) {
-            throw new RuntimeException("LLM Provider not found for: " + providerName); // TODO: 抛出更友好的业务异常
-        }
-
-        // 5) 调用 LLM
+        // 调用 LLM
         LlmRequest llmRequest = new LlmRequest();
         llmRequest.setMessages(llmMessages);
-        llmRequest.setModel(model);
         llmRequest.setAction(request.getAction());
         // TODO: 设置 temperature, maxTokens 等参数
 
         long startTime = System.currentTimeMillis();
-        LlmResponse llmResponse = llmProvider.chat(llmRequest);
+        LlmResponse llmResponse = llmGatewayService.chat(llmRequest);
         Integer latencyMs = (int) (System.currentTimeMillis() - startTime);
 
         // 使用 LLM 实际返回的 usage
-        UsageVo llmUsage = llmResponse.getUsage();
-        if (llmUsage == null) {
-            llmUsage = new UsageVo(); // 确保不为空
-            // TODO: 如果 LLM Provider 没有返回 usage，需要本地估算
-        }
+        UsageVo llmUsage = normalizeUsage(llmResponse.getUsage());
 
-        // 检查并消耗配额
-        if (!quotaService.checkAndConsumeQuota(userId, llmUsage.getTotalTokens())) {
-            throw new RuntimeException("Quota exceeded for user: " + userId); // TODO: 抛出更友好的业务异常
-        }
+        int totalTokens = llmUsage.getTotalTokens();
+        // 短事务原子落库
 
-        // 6) 后处理 (TODO: 内容安全扫描、candidates 字段切分)
-        // LLM Response 已经包含了 content 和 candidates
+        AgentMessage assistantMessage = transactionTemplate.execute(status -> {
+            // 消耗配额
+            quotaService.consumeTokens(userId, totalTokens);
+            // LLM Response 已经包含了 content 和 candidates
 
-        // 7) 写库
-        // 写入用户消息
-        AgentMessage userMessage = new AgentMessage();
-        userMessage.setMessageId("msg_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
-        userMessage.setConversationId(conversationId);
-        userMessage.setUserId(userId);
-        userMessage.setRole("user");
-        userMessage.setAction(request.getAction());
-        userMessage.setContent(request.getMessage());
-        userMessage.setContextPayload(request.getContext() != null && request.getContext().getPayload() != null ? request.getContext().getPayload().toString() : null); // 简单转换为字符串
 
-        userMessage.setStatus(1);
-        // TODO: IP地址和UserAgent
+            // 写入用户消息
+            agentMessageService.insertUserMessage(conversationId, userId, request);
 
-        agentMessageMapper.insert(userMessage);
+            // 写入助手消息
+            AgentMessage aiMessage = agentMessageService.insertAssistantMessage(
+                conversationId, userId, request, llmResponse, llmUsage, latencyMs);
+            // 写入用量审计日志
+            AgentUsageLogDto usageLogDto = AgentUsageLogDto.builder()
+                .userId(userId)
+                .conversationId(conversationId)
+                .messageId(aiMessage.getMessageId())
+                .action(request.getAction())
+                .contextKey(request.getContext() != null ? request.getContext().getKey() : null)
+                .model(llmResponse.getModel())
+                .provider(llmResponse.getProvider())
+                .promptTokens(llmUsage.getPromptTokens())
+                .completionTokens(llmUsage.getCompletionTokens())
+                .totalTokens(llmUsage.getTotalTokens())
+                .latencyMs(llmResponse.getLatencyMs() != null ? llmResponse.getLatencyMs() : latencyMs)
+                .status(llmResponse.getContent() != null && !llmResponse.getContent().isEmpty() ? 1 : -1) // 根据是否有内容判断成功或失败
+                .build();
+            agentUsageLogService.recordUsageLog(usageLogDto);
 
-        // 写入助手消息
-        AgentMessage assistantMessage = new AgentMessage();
-        assistantMessage.setMessageId(llmResponse.getMessageId() != null ? llmResponse.getMessageId() : "msg_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
-        assistantMessage.setConversationId(conversationId);
-        assistantMessage.setUserId(userId);
-        assistantMessage.setRole(AgentRoleEnum.ASSISTANT.getValue());
-        assistantMessage.setAction(request.getAction());
-        assistantMessage.setContent(llmResponse.getContent());
-        assistantMessage.setCandidates(llmResponse.getCandidates() != null ? String.join(",", llmResponse.getCandidates()) : null); // 将 List<String> 转换为逗号分隔的字符串
-        assistantMessage.setPromptTokens(llmUsage.getPromptTokens());
-        assistantMessage.setCompletionTokens(llmUsage.getCompletionTokens());
-        assistantMessage.setTotalTokens(llmUsage.getTotalTokens());
-        assistantMessage.setModel(llmResponse.getModel());
-        assistantMessage.setLatencyMs(llmResponse.getLatencyMs() != null ? llmResponse.getLatencyMs() : latencyMs); // 优先使用 LLM 返回的延迟
+            // 更新会话信息
+            conversation.setMessageCount(conversation.getMessageCount() == null ? 0 : conversation.getMessageCount() + 2); // 用户消息 + 助手消息
+            conversation.setLastMessagePreview(llmResponse.getContent() != null && llmResponse.getContent().length() > 200 ? llmResponse.getContent().substring(0, 200) + "..." : llmResponse.getContent());
 
-        assistantMessage.setStatus(1);
-        // TODO: error_reason, IP地址和UserAgent
+            agentConversationMapper.updateById(conversation);
+            return aiMessage;
+        });
 
-        agentMessageMapper.insert(assistantMessage);
+        // 后处理 (TODO: 内容安全扫描、candidates 字段切分)
 
-        // 写入用量审计日志
-        AgentUsageLog usageLog = new AgentUsageLog();
-        usageLog.setUserId(userId);
-        usageLog.setConversationId(conversationId);
-        usageLog.setMessageId(assistantMessage.getMessageId());
-        usageLog.setAction(request.getAction());
-        usageLog.setContextKey(request.getContext() != null ? request.getContext().getKey() : null);
-        usageLog.setModel(llmResponse.getModel());
-        usageLog.setProvider(llmResponse.getProvider());
-        usageLog.setPromptTokens(llmUsage.getPromptTokens());
-        usageLog.setCompletionTokens(llmUsage.getCompletionTokens());
-        usageLog.setTotalTokens(llmUsage.getTotalTokens());
-        usageLog.setLatencyMs(llmResponse.getLatencyMs() != null ? llmResponse.getLatencyMs() : latencyMs);
-        usageLog.setStatus(llmResponse.getContent() != null && !llmResponse.getContent().isEmpty() ? 1 : -1); // 根据是否有内容判断成功或失败
-        usageLog.setRequestAt(LocalDateTime.now());
-        // TODO: error_code
-        agentUsageLogMapper.insert(usageLog);
-
-        // 更新会话信息
-        conversation.setMessageCount(conversation.getMessageCount() + 2); // 用户消息 + 助手消息
-        conversation.setLastMessagePreview(llmResponse.getContent() != null && llmResponse.getContent().length() > 200 ? llmResponse.getContent().substring(0, 200) + "..." : llmResponse.getContent());
-
-        agentConversationMapper.updateById(conversation);
-
-        // 8) 返回前端
+        // 返回前端
         AgentChatResponseVo responseVo = new AgentChatResponseVo();
         responseVo.setMessageId(assistantMessage.getMessageId());
         responseVo.setRole("assistant");
@@ -186,6 +146,27 @@ public class ConversationChatServiceImpl implements ConversationChatService {
         responseVo.setCreatedAt(assistantMessage.getCreateTime());
 
         return responseVo;
+    }
+
+    private UsageVo normalizeUsage(UsageVo raw) {
+        UsageVo normalized = new UsageVo();
+        if (raw == null) {
+            normalized.setPromptTokens(0);
+            normalized.setCompletionTokens(0);
+            normalized.setTotalTokens(0);
+            return normalized;
+        }
+
+        int prompt = raw.getPromptTokens() != null ? Math.max(0, raw.getPromptTokens()) : 0;
+        int completion = raw.getCompletionTokens() != null ? Math.max(0, raw.getCompletionTokens()) : 0;
+        int total = (raw.getTotalTokens() != null && raw.getTotalTokens() > 0)
+            ? raw.getTotalTokens()
+            : (prompt + completion);
+
+        normalized.setPromptTokens(prompt);
+        normalized.setCompletionTokens(completion);
+        normalized.setTotalTokens(total);
+        return normalized;
     }
 
     @Override
