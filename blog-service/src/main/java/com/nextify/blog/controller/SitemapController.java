@@ -12,22 +12,30 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 @RestController
 public class SitemapController {
 
     private static final MediaType APPLICATION_XML_UTF8 = new MediaType("application", "xml", StandardCharsets.UTF_8);
+    private static final MediaType APPLICATION_RSS_UTF8 = new MediaType("application", "rss+xml", StandardCharsets.UTF_8);
+    private static final ZoneId SHANGHAI_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter RFC_1123 = DateTimeFormatter.RFC_1123_DATE_TIME;
+    private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]+>");
+    private static final Pattern MD_SYNTAX_PATTERN = Pattern.compile("[#*>_`~\\[\\]()!]");
 
     @Autowired
     private BlogArticleService articleService;
 
     @Value("${nextify.site-url:https://nextify.cn}")
     private String siteUrl;
-
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     @PublicApi
     @GetMapping(value = "/sitemap.xml", produces = "application/xml;charset=utf-8")
@@ -69,6 +77,97 @@ public class SitemapController {
                 .contentType(APPLICATION_XML_UTF8)
                 .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePublic())
                 .body(xml.toString());
+    }
+
+    @PublicApi
+    @GetMapping(value = {"/rss", "/rss.xml"}, produces = "application/rss+xml;charset=utf-8")
+    public ResponseEntity<String> getRssFeed() {
+        String baseUrl = siteUrl.endsWith("/") ? siteUrl.substring(0, siteUrl.length() - 1) : siteUrl;
+        List<BlogArticle> articles = articleService.lambdaQuery()
+                .eq(BlogArticle::getStatus, 1)
+                .orderByDesc(BlogArticle::getCreateTime)
+                .orderByDesc(BlogArticle::getId)
+                .last("LIMIT 30")
+                .list();
+
+        ZonedDateTime lastBuild = ZonedDateTime.now(SHANGHAI_ZONE);
+        if (!articles.isEmpty()) {
+            LocalDateTime latestDt = articles.get(0).getUpdateTime() != null
+                    ? articles.get(0).getUpdateTime()
+                    : articles.get(0).getCreateTime();
+            if (latestDt != null) {
+                lastBuild = latestDt.atZone(SHANGHAI_ZONE);
+            }
+        }
+
+        StringBuilder xml = new StringBuilder();
+        xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        xml.append("<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n");
+        xml.append("  <channel>\n");
+        xml.append("    <title>").append(escapeXml("NEXTIFY — Cassian 的技术博客")).append("</title>\n");
+        xml.append("    <link>").append(escapeXml(baseUrl + "/blog")).append("</link>\n");
+        xml.append("    <atom:link href=\"").append(escapeXml(baseUrl + "/rss"))
+                .append("\" rel=\"self\" type=\"application/rss+xml\" />\n");
+        xml.append("    <description>").append(escapeXml("Cassian 的个人技术博客，记录后端架构、前端工程、AI Agent 与量化实验。")).append("</description>\n");
+        xml.append("    <language>zh-CN</language>\n");
+        xml.append("    <lastBuildDate>").append(RFC_1123.format(lastBuild)).append("</lastBuildDate>\n");
+
+        for (BlogArticle article : articles) {
+            String postUrl = baseUrl + "/post/" + article.getId();
+            LocalDateTime pubDt = article.getCreateTime() != null ? article.getCreateTime() : article.getUpdateTime();
+            String desc = article.getSummary();
+            if (desc == null || desc.trim().isEmpty()) {
+                desc = article.getSubtitle();
+            }
+            if ((desc == null || desc.trim().isEmpty()) && article.getContent() != null) {
+                desc = stripMarkdownAndHtml(article.getContent());
+            }
+            if (desc == null) {
+                desc = "";
+            }
+            if (desc.length() > 240) {
+                desc = desc.substring(0, 240).trim() + "…";
+            }
+
+            xml.append("    <item>\n");
+            xml.append("      <title>").append(escapeXml(article.getTitle())).append("</title>\n");
+            xml.append("      <link>").append(escapeXml(postUrl)).append("</link>\n");
+            xml.append("      <guid isPermaLink=\"true\">").append(escapeXml(postUrl)).append("</guid>\n");
+            if (pubDt != null) {
+                xml.append("      <pubDate>").append(RFC_1123.format(pubDt.atZone(SHANGHAI_ZONE))).append("</pubDate>\n");
+            }
+            xml.append("      <description>").append(escapeXml(desc)).append("</description>\n");
+            xml.append("    </item>\n");
+        }
+
+        xml.append("  </channel>\n");
+        xml.append("</rss>\n");
+
+        return ResponseEntity.ok()
+                .contentType(APPLICATION_RSS_UTF8)
+                .cacheControl(CacheControl.maxAge(30, TimeUnit.MINUTES).cachePublic())
+                .header("X-Robots-Tag", "noindex, follow")
+                .body(xml.toString());
+    }
+
+    private static String escapeXml(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        return raw.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&apos;");
+    }
+
+    private static String stripMarkdownAndHtml(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String clean = HTML_TAG_PATTERN.matcher(raw).replaceAll(" ");
+        clean = MD_SYNTAX_PATTERN.matcher(clean).replaceAll(" ");
+        return clean.replaceAll("\\s+", " ").trim();
     }
 
     private static void appendStaticUrl(StringBuilder xml, String loc, String priority, String changefreq) {

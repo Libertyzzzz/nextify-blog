@@ -64,8 +64,8 @@ public class KnowledgeIndexServiceImpl implements KnowledgeIndexService {
 
         // 1. 查询文章
         BlogArticle article = blogArticleMapper.selectById(articleId);
-        if (article == null) {
-            log.warn("文章不存在，无法索引: articleId={}", articleId);
+        if (article == null || article.getStatus() != 1) {
+            log.warn("文章不存在或为草稿状态，无法索引: articleId={}", articleId);
             return;
         }
 
