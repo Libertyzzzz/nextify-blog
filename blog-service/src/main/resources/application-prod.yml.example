@@ -24,6 +24,9 @@ nextify:
     base-url: ${AI_ASSISTANT_BASE_URL}
     model: ${AI_ASSISTANT_MODEL:qwen-plus}
     embedding-model: ${AI_ASSISTANT_EMBEDDING_MODEL:qwen3.7-text-embedding}
+  ai:
+    routing:
+      trip_plan: ${AI_ROUTE_TRIP:gemini:gemini-3.5-flash-lite}
   upload:
     local-path: /opt/nextify/uploads/
     public-base-url: https://nextifyos.com/api

@@ -64,6 +64,23 @@ public class QuotaServiceImpl implements QuotaService {
     }
 
     @Override
+    public AgentQuota getMonthlyQuotaSnapshot(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        AgentQuota quota = findMonthlyQuota(userId);
+        if (quota != null) {
+            return quota;
+        }
+        AgentQuota snapshot = new AgentQuota();
+        snapshot.setUserId(userId);
+        snapshot.setPeriod("monthly");
+        snapshot.setQuotaTokens(DEFAULT_QUOTA);
+        snapshot.setUsedTokens(0L);
+        return snapshot;
+    }
+
+    @Override
     public boolean hasAvailableQuota(Long userId) {
         AgentQuota quota = findMonthlyQuota(userId);
         if(quota == null){

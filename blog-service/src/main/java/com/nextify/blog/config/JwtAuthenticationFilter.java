@@ -71,7 +71,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String uri = request.getRequestURI();
                 boolean isReadSafe = "GET".equalsIgnoreCase(method)
                         || "OPTIONS".equalsIgnoreCase(method)
-                        || (uri != null && (uri.endsWith("/auth/logout") || uri.contains("/v2/assessment")));
+                        || (uri != null && (uri.endsWith("/auth/logout") || uri.contains("/v2/assessment") || uri.contains("/trip")));
                 if (!isReadSafe) {
                     response.setStatus(HttpServletResponse.SC_OK);
                     response.setContentType("application/json;charset=UTF-8");

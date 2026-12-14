@@ -67,7 +67,7 @@ public class SitemapController {
         appendStaticUrl(xml, baseUrl + "/tools/jwt-decoder", "0.8", "weekly");
         appendStaticUrl(xml, baseUrl + "/tools/timestamp", "0.8", "weekly");
         appendStaticUrl(xml, baseUrl + "/tools/md5-hash", "0.8", "weekly");
-        appendStaticUrl(xml, baseUrl + "/assessment", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip", "0.9", "weekly");
         appendStaticUrl(xml, baseUrl + "/blog/guestbook", "0.6", "weekly");
         appendStaticUrl(xml, baseUrl + "/downloads", "0.6", "monthly");
 

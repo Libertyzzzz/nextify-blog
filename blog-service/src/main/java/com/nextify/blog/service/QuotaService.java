@@ -1,6 +1,14 @@
 package com.nextify.blog.service;
 
+import com.nextify.blog.entity.AgentQuota;
+
 public interface QuotaService {
+
+    /**
+     * 只读查询当前周期配额快照（未初始化时返回内存默认对象，不写库）
+     * @param userId 用户ID
+     */
+    AgentQuota getMonthlyQuotaSnapshot(Long userId);
 
     /**
      * 事前只读预检：当前周期是否还有可用余额（不写库、不开事务）
