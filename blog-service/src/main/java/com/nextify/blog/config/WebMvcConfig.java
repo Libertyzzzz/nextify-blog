@@ -1,5 +1,6 @@
 package com.nextify.blog.config;
 
+import com.nextify.blog.interceptor.AuthInterceptor;
 import com.nextify.blog.interceptor.UploadInterceptor;
 import com.nextify.blog.interceptor.UserProfileInterceptor;
 import jakarta.annotation.Resource;
@@ -27,6 +28,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Resource
     private UploadInterceptor uploadInterceptor;
 
+    @Resource
+    private AuthInterceptor authInterceptor;
+
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         Path uploadPath = Paths.get(uploadLocalPath).toAbsolutePath().normalize();
@@ -39,6 +43,13 @@ public class WebMvcConfig implements WebMvcConfigurer {
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(authInterceptor)
+            .addPathPatterns("/**")
+            .excludePathPatterns(
+                "/uploads/**",
+                "/error",
+                "/actuator/**"
+            );
         registry.addInterceptor(userProfileInterceptor)
             .addPathPatterns("/**")           // 拦截所有路径
             .excludePathPatterns(            // 排除不需要拦截的路径

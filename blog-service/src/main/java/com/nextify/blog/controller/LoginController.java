@@ -156,7 +156,7 @@ public class LoginController {
         viewerUser.setId(viewerUserId);
         viewerUser.setUsername(viewerUsername);
         viewerUser.setNickname("只读预览账号");
-        viewerUser.setEmail("viewer@nextify.cn");
+        viewerUser.setEmail("viewer@nextifyos.com");
         viewerUser.setMotto("只读预览权限 · 全模块可见");
         viewerUser.setStatus(1);
         viewerUser.setPassword("******");

@@ -23,7 +23,7 @@ public class PosterGeneratorServiceImpl implements PosterGeneratorService {
 
             Page page = context.newPage();
             // 访问前端专门准备的海报模板页
-            page.navigate("https://nextify.cn/assessment/poster/" + shareId);
+            page.navigate("https://nextifyos.com/assessment/poster/" + shareId);
 
             // 等待 ECharts 动画执行完成
             page.waitForTimeout(1000);

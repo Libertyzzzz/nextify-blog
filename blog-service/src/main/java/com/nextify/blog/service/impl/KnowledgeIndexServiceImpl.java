@@ -21,12 +21,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 知识库索引服务实现
@@ -57,74 +60,97 @@ public class KnowledgeIndexServiceImpl implements KnowledgeIndexService {
     @Resource
     private AiGatewayProperties aiGatewayProperties;
 
+    @Resource
+    private TransactionTemplate transactionTemplate;
+
+    // 按 articleId 串行化，防止对同一篇文章并发重建/删除导致分片错乱
+    private final ConcurrentHashMap<Long, ReentrantLock> articleLocks = new ConcurrentHashMap<>();
+
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void indexArticle(Long articleId) {
-        log.info("开始索引文章到知识库: articleId={}", articleId);
+        indexArticleInternal(articleId, true);
+    }
 
-        // 1. 查询文章
-        BlogArticle article = blogArticleMapper.selectById(articleId);
-        if (article == null || article.getStatus() != 1) {
-            log.warn("文章不存在或为草稿状态，无法索引: articleId={}", articleId);
-            return;
-        }
+    private void indexArticleInternal(Long articleId, boolean refreshAfterCommit){
+        ReentrantLock lock = articleLocks.computeIfAbsent(articleId, k -> new ReentrantLock());
+        lock.lock();
+        try{
+            log.info("开始索引文章到知识库: articleId={}", articleId);
 
-        // 2. 获取文章内容（优先 content，回退到 contentHtml）
-        String content = article.getContent();
-        if (!StringUtils.hasText(content)) {
-            content = article.getContentHtml();
-        }
-        if (!StringUtils.hasText(content)) {
-            log.warn("文章内容为空，跳过索引: articleId={}", articleId);
-            return;
-        }
+            // 1. 查询文章
+            BlogArticle article = blogArticleMapper.selectById(articleId);
+            if (article == null || article.getStatus() != 1) {
+                log.warn("文章不存在或为草稿状态，无法索引: articleId={}", articleId);
+                deleteChunksInTx(articleId);
+                if(refreshAfterCommit)
+                    ragRetrieverService.refreshCache();
+                return;
+            }
 
-        // 3. 删除旧分片
-        knowledgeChunkMapper.deleteByArticleId(articleId);
+            // 2. 获取文章内容（优先 content，回退到 contentHtml）
+            String content = StringUtils.hasText(article.getContent())
+                ? article.getContent()
+                : article.getContentHtml();
+            if (!StringUtils.hasText(content)) {
+                log.warn("文章内容为空，清理旧索引: articleId={}", articleId);
+                deleteChunksInTx(articleId);
+                if (refreshAfterCommit) {
+                    ragRetrieverService.refreshCache();
+                }
+                return;
+            }
 
-        // 4. 文本切块
-        List<String> chunks = textChunker.chunk(content);
-        if (CollectionUtils.isEmpty(chunks)) {
-            log.warn("文章切块结果为空: articleId={}", articleId);
-            return;
-        }
+            // 3. 事务外切块
+            List<String> chunks = textChunker.chunk(content);
+            if (CollectionUtils.isEmpty(chunks)) {
+                log.warn("文章切块结果为空: articleId={}", articleId);
+                return;
+            }
 
-        // 5. 批量向量化
-        List<List<Float>> embeddings = embeddingService.embedBatch(chunks);
-        if (CollectionUtils.isEmpty(embeddings) || embeddings.size() != chunks.size()) {
-            log.error("文章向量化失败: articleId={}, chunksSize={}, embeddingsSize={}",
+            // 4. 批量向量化
+            List<List<Float>> embeddings = embeddingService.embedBatch(chunks);
+            if (CollectionUtils.isEmpty(embeddings) || embeddings.size() != chunks.size()) {
+                log.error("文章向量化失败: articleId={}, chunksSize={}, embeddingsSize={}",
                     articleId, chunks.size(), embeddings != null ? embeddings.size() : 0);
-            throw new IllegalStateException("文章向量化失败: articleId=" + articleId);
-        }
+                throw new IllegalStateException("文章向量化失败: articleId=" + articleId);
+            }
 
-        // 6. 构建并保存分片
-        List<KnowledgeChunk> chunkEntities = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now();
-        for (int i = 0; i < chunks.size(); i++) {
-            KnowledgeChunk chunk = new KnowledgeChunk();
-            chunk.setArticleId(articleId);
-            chunk.setArticleTitle(article.getTitle());
-            chunk.setChunkIndex(i);
-            chunk.setContent(chunks.get(i));
-            chunk.setEmbeddingJson(JSONUtil.toJsonStr(embeddings.get(i)));
-            chunk.setTokenCount(countTokens(chunks.get(i)));
-            chunk.setStatus(1);
-            chunk.setCreateTime(now);
-            chunk.setUpdateTime(now);
-            chunkEntities.add(chunk);
-        }
+            // 5. 构建并保存分片
+            List<KnowledgeChunk> chunkEntities = new ArrayList<>();
+            LocalDateTime now = LocalDateTime.now();
+            for (int i = 0; i < chunks.size(); i++) {
+                KnowledgeChunk chunk = new KnowledgeChunk();
+                chunk.setArticleId(articleId);
+                chunk.setArticleTitle(article.getTitle());
+                chunk.setChunkIndex(i);
+                chunk.setContent(chunks.get(i));
+                chunk.setEmbeddingJson(JSONUtil.toJsonStr(embeddings.get(i)));
+                chunk.setTokenCount(countTokens(chunks.get(i)));
+                chunk.setStatus(1);
+                chunk.setCreateTime(now);
+                chunk.setUpdateTime(now);
+                chunkEntities.add(chunk);
+            }
 
-        for (KnowledgeChunk entity : chunkEntities) {
-            knowledgeChunkMapper.insert(entity);
-        }
+            // 6. 短事务: 删旧分片+插入新分片
+            transactionTemplate.executeWithoutResult(status -> {
+                knowledgeChunkMapper.deleteByArticleId(articleId);
+                for (KnowledgeChunk entity : chunkEntities) {
+                    knowledgeChunkMapper.insert(entity);
+                }
+            });
 
-        // 7. 刷新内存检索缓存
-        ragRetrieverService.refreshCache();
-        log.info("文章成功索引到知识库: articleId={}, 分块数={}", articleId, chunks.size());
+            // 7. 事务commit后刷新内存检索缓存
+            if (refreshAfterCommit) {
+                refreshCache();
+            }
+            log.info("文章成功索引到知识库: articleId={}, 分块数={}", articleId, chunks.size());
+        }finally {
+            lock.unlock();
+        }
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void indexAllArticles() {
         log.info("开始全量重建知识库索引...");
 
@@ -139,7 +165,7 @@ public class KnowledgeIndexServiceImpl implements KnowledgeIndexService {
 
         for (BlogArticle article : articles) {
             try {
-                indexArticle(article.getId());
+                indexArticleInternal(article.getId(),false);
                 successCount++;
             } catch (Exception e) {
                 failCount++;
@@ -147,16 +173,22 @@ public class KnowledgeIndexServiceImpl implements KnowledgeIndexService {
                         article.getId(), article.getTitle(), e.getMessage(), e);
             }
         }
-
+        refreshCache();
         log.info("知识库全量索引完成: 成功={}, 失败={}", successCount, failCount);
     }
 
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void removeArticle(Long articleId) {
-        int deleted = knowledgeChunkMapper.deleteByArticleId(articleId);
-        ragRetrieverService.refreshCache();
-        log.info("已从知识库移除文章分片: articleId={}, 删除分片数={}", articleId, deleted);
+        ReentrantLock lock = articleLocks.computeIfAbsent(articleId, k -> new ReentrantLock());
+        lock.lock();
+        try {
+            int deleted = deleteChunksInTx(articleId);
+            if(deleted > 0)
+                ragRetrieverService.refreshCache();
+            log.info("已从知识库移除文章分片: articleId={}, 删除分片数={}", articleId, deleted);
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
@@ -195,6 +227,13 @@ public class KnowledgeIndexServiceImpl implements KnowledgeIndexService {
         stats.put("embeddingModel", emb != null && StringUtils.hasText(emb.getModel()) ? emb.getModel() : "");
         stats.put("embeddingDimension", emb != null ? emb.getDimension() : 0);
         return stats;
+    }
+
+    private int deleteChunksInTx(Long articleId) {
+        Integer deleted = transactionTemplate.execute(
+            status -> knowledgeChunkMapper.deleteByArticleId(articleId)
+        );
+        return deleted != null ? deleted : 0;
     }
 
     private int countTokens(String text) {

@@ -12,7 +12,7 @@ spring:
       password: ${REDIS_PASSWORD:}
 
 nextify:
-  site-url: ${SITE_URL:https://nextify.cn}
+  site-url: ${SITE_URL:https://nextifyos.com}
   jwt:
     secret: ${JWT_SECRET}
   ai-face:
@@ -26,7 +26,7 @@ nextify:
     embedding-model: ${AI_ASSISTANT_EMBEDDING_MODEL:qwen3.7-text-embedding}
   upload:
     local-path: /opt/nextify/uploads/
-    public-base-url: https://nextify.cn/api
+    public-base-url: https://nextifyos.com/api
 
 logging:
   level:

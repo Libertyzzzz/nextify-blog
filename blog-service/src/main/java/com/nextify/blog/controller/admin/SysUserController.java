@@ -33,7 +33,7 @@ public class SysUserController {
             demoUser.setId(userId);
             demoUser.setUsername("viewer");
             demoUser.setNickname("只读预览账号");
-            demoUser.setEmail("viewer@nextify.cn");
+            demoUser.setEmail("viewer@nextifyos.com");
             demoUser.setMotto("只读预览权限 · 全模块可见");
             demoUser.setStatus(1);
             return Result.success(demoUser);

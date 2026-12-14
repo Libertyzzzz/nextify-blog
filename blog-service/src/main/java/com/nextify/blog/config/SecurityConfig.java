@@ -26,8 +26,7 @@ public class SecurityConfig {
 
     @Autowired
     private JwtAuthenticationFilter jwtAuthenticationFilter;
-    @Autowired
-    private PublicApiRequestMatcher publicApiRequestMatcher;
+
     @Autowired
     private CustomAuthenticationEntryPoint authenticationEntryPoint;
     @Autowired
@@ -40,11 +39,8 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/uploads/**").permitAll()
-                        .requestMatchers(publicApiRequestMatcher).permitAll()
-                        .requestMatchers("/admin/role/user/permissions").authenticated()
-                        //.requestMatchers("/admin/**").hasRole("ADMIN")
-                        .anyRequest().authenticated()
+                        .anyRequest()
+                        .permitAll()
                 )
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint(authenticationEntryPoint)
@@ -62,6 +58,9 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(Arrays.asList(
                 "http://localhost:5173",
                 "http://127.0.0.1:5173",
+                "https://nextifyos.com",
+                "https://www.nextifyos.com",
+                "http://nextifyos.com",
                 "https://nextify.cn",
                 "http://nextify.cn"
         ));

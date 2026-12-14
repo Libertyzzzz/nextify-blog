@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Deque;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -34,7 +36,7 @@ public class SitemapController {
     @Autowired
     private BlogArticleService articleService;
 
-    @Value("${nextify.site-url:https://nextify.cn}")
+    @Value("${nextify.site-url:https://nextifyos.com}")
     private String siteUrl;
 
     @PublicApi
@@ -54,6 +56,17 @@ public class SitemapController {
         appendStaticUrl(xml, baseUrl + "/", "1.0", "daily");
         appendStaticUrl(xml, baseUrl + "/blog", "0.9", "daily");
         appendStaticUrl(xml, baseUrl + "/quant-lab", "0.8", "daily");
+        appendStaticUrl(xml, baseUrl + "/tools", "0.9", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/excel-merge", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/pdf-studio", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/image-compress", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/card-studio", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/fund-calc", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/cron-parser", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/qr-studio", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/jwt-decoder", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/timestamp", "0.8", "weekly");
+        appendStaticUrl(xml, baseUrl + "/tools/md5-hash", "0.8", "weekly");
         appendStaticUrl(xml, baseUrl + "/assessment", "0.8", "weekly");
         appendStaticUrl(xml, baseUrl + "/blog/guestbook", "0.6", "weekly");
         appendStaticUrl(xml, baseUrl + "/downloads", "0.6", "monthly");

@@ -5,9 +5,12 @@ import com.nextify.blog.common.ResultCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.BindException;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Objects;
 
@@ -56,5 +59,15 @@ public class GlobalExceptionHandler {
     public Result<?> handleException(Exception e) {
         log.error("系统未知异常: ", e);
         return Result.fail(ResultCode.ERROR);
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public Result<?> handleNotFound(Exception e) {
+        return Result.fail(ResultCode.NOT_FOUND);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public Result<?> handleMethodNotAllowed(HttpRequestMethodNotSupportedException e) {
+        return Result.fail(405, "不支持的请求方法: " + e.getMethod());
     }
 }

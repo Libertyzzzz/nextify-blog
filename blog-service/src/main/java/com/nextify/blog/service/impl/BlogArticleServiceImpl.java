@@ -11,6 +11,7 @@ import com.nextify.blog.entity.BlogCategory;
 import com.nextify.blog.entity.BlogComment;
 import com.nextify.blog.entity.BlogTag;
 import com.nextify.blog.enums.PublishStatusEnum;
+import com.nextify.blog.event.ArticleKnowledgeSyncEvent;
 import com.nextify.blog.mapper.BlogArticleMapper;
 import com.nextify.blog.mapper.BlogArticleTagMapper;
 import com.nextify.blog.mapper.BlogCategoryMapper;
@@ -26,6 +27,7 @@ import com.nextify.blog.vo.BlogTagVo;
 import jakarta.annotation.Resource;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -56,7 +58,7 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
     @Resource
     private ImageService imageService;
     @Resource
-    private com.nextify.blog.service.KnowledgeIndexService knowledgeIndexService;
+    private ApplicationEventPublisher eventPublisher;
 
     @Override
     public Page<ArticleListItemVO> getHomeArticles(long pageNum, long pageSize, Integer status) {
@@ -186,7 +188,7 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
     }
 
     @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Long publishArticle(ArticlePublishRequest request) {
         BlogArticle article = new BlogArticle();
         BeanUtils.copyProperties(request, article);
@@ -216,17 +218,17 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
         }
 
         // 索引到 RAG 知识库
-        try {
-            knowledgeIndexService.indexArticle(article.getId());
-        } catch (Exception e) {
-            log.error("发布文章索引到知识库失败: articleId={}, err={}", article.getId(), e.getMessage());
+        if (PublishStatusEnum.PUBLISHED.getCode().equals(article.getStatus())) {
+            eventPublisher.publishEvent(
+                new ArticleKnowledgeSyncEvent(article.getId(), ArticleKnowledgeSyncEvent.Action.INDEX)
+            );
         }
 
         return article.getId();
     }
 
     @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Long updateArticle(Long id, ArticlePublishRequest request) {
         BlogArticle existing = this.getById(id);
         if (existing == null) {
@@ -257,17 +259,18 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
         }
 
         // 更新 RAG 知识库索引
-        try {
-            knowledgeIndexService.indexArticle(id);
-        } catch (Exception e) {
-            log.error("更新文章知识库索引失败: articleId={}, err={}", id, e.getMessage());
+        boolean wasPublished = PublishStatusEnum.PUBLISHED.getCode().equals(existing.getStatus());
+        boolean isPublished = PublishStatusEnum.PUBLISHED.getCode().equals(article.getStatus());
+        if (isPublished) {
+            eventPublisher.publishEvent(new ArticleKnowledgeSyncEvent(id, ArticleKnowledgeSyncEvent.Action.INDEX));
+        } else if (wasPublished) {
+            eventPublisher.publishEvent(new ArticleKnowledgeSyncEvent(id, ArticleKnowledgeSyncEvent.Action.REMOVE));
         }
-
         return id;
     }
 
     @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void deleteArticle(Long id) {
         BlogArticle article = this.getById(id);
         if (article == null) {
@@ -278,11 +281,9 @@ public class BlogArticleServiceImpl extends ServiceImpl<BlogArticleMapper, BlogA
         articleTagMapper.delete(new QueryWrapper<BlogArticleTag>().eq("article_id", id));
 
         // 从知识库中移除分片
-        try {
-            knowledgeIndexService.removeArticle(id);
-        } catch (Exception e) {
-            log.error("从知识库移除文章分片失败: articleId={}, err={}", id, e.getMessage());
-        }
+        eventPublisher.publishEvent(
+            new ArticleKnowledgeSyncEvent(id, ArticleKnowledgeSyncEvent.Action.REMOVE)
+        );
     }
 
     @Override
