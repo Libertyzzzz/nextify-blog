@@ -13,6 +13,9 @@ spring:
 
 nextify:
   site-url: ${SITE_URL:https://nextifyos.com}
+  kitchen:
+    bark-url: ${BARK_URL:}
+    access-code: ${KITCHEN_ACCESS_CODE:}
   jwt:
     secret: ${JWT_SECRET}
   ai-face:
