@@ -29,14 +29,14 @@ public class TripPlannerController {
     private HotelPricingService hotelPricingService;
 
     @PublicApi
-    @RateLimiter(time = 60, count = 10, message = "查询太频繁，请稍后再试")
+    @RateLimiter(time = 60, count = 10, message = "Too many hotel searches. Please wait a moment.")
     @PostMapping("/hotels")
     public Result<TripHotelSearchVO> searchHotels(@RequestBody TripHotelSearchRequest request) {
         return Result.success(hotelPricingService.searchAndPredictHotels(request));
     }
 
     @PublicApi
-    @RateLimiter(time = 60, count = 5, message = "规划请求太频繁，请 1 分钟后再试")
+    @RateLimiter(time = 60, count = 5, message = "Too many route generation requests. Please try again in 1 minute.")
     @PostMapping("/generate")
     public Result<TripPlanVO> generateTripPlan(
             @RequestBody TripPlanRequest request,
@@ -47,7 +47,7 @@ public class TripPlannerController {
     }
 
     @PublicApi
-    @RateLimiter(time = 60, count = 6, message = "微调太频繁，请稍后再试")
+    @RateLimiter(time = 60, count = 6, message = "Too many stop replacements. Please slow down slightly.")
     @PostMapping("/replace-stop")
     public Result<TripReplaceStopVO> replaceStop(
             @RequestBody TripReplaceStopRequest request,
@@ -58,7 +58,7 @@ public class TripPlannerController {
     }
 
     @PublicApi
-    @RateLimiter(time = 60, count = 4, message = "行程重排太频繁，请稍后再试")
+    @RateLimiter(time = 60, count = 4, message = "Too many itinerary edits. Please wait a moment.")
     @PostMapping("/insert-stop")
     public Result<TripInsertResultVO> insertStop(
             @RequestBody TripInsertStopRequest request,
@@ -69,7 +69,7 @@ public class TripPlannerController {
     }
 
     @PublicApi
-    @RateLimiter(time = 60, count = 6, message = "分享操作太频繁，请稍后再试")
+    @RateLimiter(time = 60, count = 6, message = "Too many share requests. Please wait a moment.")
     @PostMapping("/share")
     public Result<TripShareVO> createShare(@RequestBody TripPlanVO plan) {
         return Result.success(tripPlannerService.createShare(plan));

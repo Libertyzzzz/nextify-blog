@@ -51,19 +51,25 @@ public class PromptBuilderServiceImpl implements PromptBuilderService {
     public List<LlmMessage> buildPromptMessages(Long userId, String conversationId, AgentChatRequest request) {
         List<LlmMessage> messages = new ArrayList<>();
 
-        // 1. 添加 System Prompt（附带 RAG 检索增强）
-        String systemPromptText = promptService.getSystemPrompt(request.getContext() != null ? request.getContext().getKey() : "generic");
+        // 1. Add System Prompt with RAG retrieval and bilingual language-following rule
+        String basePrompt = promptService.getSystemPrompt(request.getContext() != null ? request.getContext().getKey() : "generic");
+        String effectiveBase = (basePrompt != null && !basePrompt.isBlank())
+                ? basePrompt
+                : "You are a helpful AI assistant for NEXTIFY.";
+        String languageRule = "\n\n**Language Rule**: Always reply in the same language the user writes in (reply in English for English queries; reply in Chinese for Chinese queries). Even if retrieved knowledge-base excerpts are in Chinese, synthesize and respond naturally in the user's language.";
+
         String ragContext = buildRAGContext(request.getMessage());
+        String systemPromptText;
         if (ragContext != null && !ragContext.isEmpty()) {
-            String enhancedSystemPrompt = (systemPromptText != null ? systemPromptText : "你是一个专业的博客助手。")
-                    + "\n\n## 以下是你可以参考的知识库内容：\n"
+            systemPromptText = effectiveBase
+                    + "\n\n## Reference Knowledge Base Excerpts:\n"
                     + ragContext
-                    + "\n\n**重要**：请优先参考上述知识库内容来回答用户问题。如果知识库中没有相关信息，请诚实告知用户。";
-            messages.add(new LlmMessage(AgentRoleEnum.SYSTEM.getValue(), enhancedSystemPrompt));
-            systemPromptText = enhancedSystemPrompt;
-        } else if (systemPromptText != null && !systemPromptText.isEmpty()) {
-            messages.add(new LlmMessage(AgentRoleEnum.SYSTEM.getValue(), systemPromptText));
+                    + "\n\n**Important**: Prioritize the reference excerpts above when answering. If the knowledge base does not cover the question, state that honestly."
+                    + languageRule;
+        } else {
+            systemPromptText = effectiveBase + languageRule;
         }
+        messages.add(new LlmMessage(AgentRoleEnum.SYSTEM.getValue(), systemPromptText));
 
         // 2. 添加历史消息 (从后向前累加，直到超过预算)
         // TODO: max_tokens_per_request 应该从配置或模型信息中获取
@@ -96,7 +102,7 @@ public class PromptBuilderServiceImpl implements PromptBuilderService {
             // TODO: 更精确的预算控制，例如为LLM的回复预留空间
             if (currentTokens + msgTokens > maxTokensPerRequest * 0.8) { // 留20%给LLM回复
                 // 在顶部插入提示
-                messages.add(1, new LlmMessage(AgentRoleEnum.SYSTEM.getValue(), "更早的对话已省略..."));
+                messages.add(1, new LlmMessage(AgentRoleEnum.SYSTEM.getValue(), "Earlier conversation messages omitted..."));
                 break;
             }
             historyLlmMessages.add(llmMsg);
@@ -151,7 +157,7 @@ public class PromptBuilderServiceImpl implements PromptBuilderService {
 
             StringBuilder context = new StringBuilder();
             for (RAGRetrieverService.KnowledgeSnippet snippet : snippets) {
-                context.append("### 来源：《").append(snippet.articleTitle()).append("》\n")
+                context.append("### Source: ").append(snippet.articleTitle()).append("\n")
                         .append(snippet.content()).append("\n\n");
             }
             return context.toString().trim();

@@ -27,4 +27,46 @@ public class TripHotelVO {
     private String source;
     private String amapUrl;
     private String ctripUrl;
+    private String googleMapsUrl;
+    private String bookingUrl;
+
+    public TripHotelVO(
+            String id,
+            String name,
+            String area,
+            String address,
+            String location,
+            String rating,
+            Integer basePricePerNight,
+            Integer predictedPricePerNight,
+            Integer nights,
+            Integer totalHotelCost,
+            String priceLevelLabel,
+            String priceLevelTone,
+            Double priceMultiplier,
+            String reason,
+            String source,
+            String googleMapsUrl,
+            String bookingUrl
+    ) {
+        this.id = id;
+        this.name = name;
+        this.area = area;
+        this.address = address;
+        this.location = location;
+        this.rating = rating;
+        this.basePricePerNight = basePricePerNight;
+        this.predictedPricePerNight = predictedPricePerNight;
+        this.nights = nights;
+        this.totalHotelCost = totalHotelCost;
+        this.priceLevelLabel = priceLevelLabel;
+        this.priceLevelTone = priceLevelTone;
+        this.priceMultiplier = priceMultiplier;
+        this.reason = reason;
+        this.source = source;
+        this.amapUrl = googleMapsUrl;
+        this.ctripUrl = bookingUrl;
+        this.googleMapsUrl = googleMapsUrl;
+        this.bookingUrl = bookingUrl;
+    }
 }

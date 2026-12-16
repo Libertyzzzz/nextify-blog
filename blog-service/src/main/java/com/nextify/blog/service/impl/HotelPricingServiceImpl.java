@@ -1,7 +1,7 @@
 package com.nextify.blog.service.impl;
 
 import com.nextify.blog.common.exception.BusinessException;
-import com.nextify.blog.common.third.AMapComponent;
+import com.nextify.blog.common.third.GlobalGeoWeatherComponent;
 import com.nextify.blog.dto.TripHotelSearchRequest;
 import com.nextify.blog.service.HotelPricingService;
 import com.nextify.blog.vo.TripHotelSearchVO;
@@ -16,7 +16,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 @Slf4j
@@ -24,57 +27,249 @@ public class HotelPricingServiceImpl implements HotelPricingService {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ISO_LOCAL_DATE;
 
-    private static final Map<String, String> CITY_CORE_DISTRICTS = new LinkedHashMap<>();
+    /**
+     * Curated district-level hotel recommendations across 12 major global travel cities (3 districts × 3 tiers).
+     */
+    private static final Map<String, Map<String, List<CuratedHotel>>> CURATED_CITY_HOTELS = new LinkedHashMap<>();
 
     static {
-        CITY_CORE_DISTRICTS.put("成都", "春熙路 太古里 宽窄巷子");
-        CITY_CORE_DISTRICTS.put("杭州", "西湖 湖滨 凤起路");
-        CITY_CORE_DISTRICTS.put("重庆", "解放碑 洪崖洞 观音桥");
-        CITY_CORE_DISTRICTS.put("西安", "钟楼 南门 大雁塔");
-        CITY_CORE_DISTRICTS.put("大理", "大理古城 洱海");
-        CITY_CORE_DISTRICTS.put("丽江", "丽江古城");
-        CITY_CORE_DISTRICTS.put("北京", "王府井 前门 三里屯");
-        CITY_CORE_DISTRICTS.put("上海", "人民广场 南京东路 静安寺");
-        CITY_CORE_DISTRICTS.put("南京", "新街口 夫子庙");
-        CITY_CORE_DISTRICTS.put("苏州", "观前街 平江路");
-        CITY_CORE_DISTRICTS.put("厦门", "中山路 思明区");
-        CITY_CORE_DISTRICTS.put("广州", "北京路 珠江新城");
-        CITY_CORE_DISTRICTS.put("深圳", "福田 南山");
-        CITY_CORE_DISTRICTS.put("长沙", "五一广场");
-        CITY_CORE_DISTRICTS.put("武汉", "江汉路 楚河汉街");
-        CITY_CORE_DISTRICTS.put("青岛", "五四广场 栈桥");
-        CITY_CORE_DISTRICTS.put("三亚", "大东海 亚龙湾");
-        CITY_CORE_DISTRICTS.put("昆明", "翠湖 南屏街");
-        CITY_CORE_DISTRICTS.put("桂林", "东西巷 两江四湖");
-        CITY_CORE_DISTRICTS.put("哈尔滨", "中央大街");
-        CITY_CORE_DISTRICTS.put("香港", "尖沙咀 铜锣湾");
-        CITY_CORE_DISTRICTS.put("澳门", "氹仔 新马路");
+        registerCity("tokyo",
+                List.of(
+                        new CuratedHotel("tok-e1", "Tokyu Stay Shinjuku Eastside", "Shinjuku · Higashi-Shinjuku", "4.5", "Washer-dryer in rooms, steps from Shinjuku transit lines", 95),
+                        new CuratedHotel("tok-e2", "Hotel Sardonyx Ueno", "Ueno · Okachimachi", "4.4", "Direct Keisei Skyliner access from Narita, vibrant market food", 82),
+                        new CuratedHotel("tok-e3", "Sotetsu Fresa Inn Ginza-Nanachome", "Ginza · Shimbashi", "4.5", "Quiet downtown hub within walking distance of Tsukiji & Yurakucho", 98)
+                ),
+                List.of(
+                        new CuratedHotel("tok-c1", "Hotel Groove Shinjuku", "Kabukicho · Shinjuku West", "4.6", "High-floor skyline views near direct airport bus & JR hub", 185),
+                        new CuratedHotel("tok-c2", "Sequence Miyashita Park", "Shibuya · Jingumae", "4.7", "Rooftop park access connecting Shibuya, Cat Street & Harajuku", 195),
+                        new CuratedHotel("tok-c3", "The Gate Hotel Kaminarimon", "Asakusa · Sumida River", "4.7", "Sensoji Temple views with relaxed traditional neighborhood vibe", 170)
+                ),
+                List.of(
+                        new CuratedHotel("tok-l1", "Aman Tokyo", "Otemachi · Marunouchi", "4.9", "Serene sky sanctuary steps from Tokyo Station & Imperial Palace", 680),
+                        new CuratedHotel("tok-l2", "Park Hyatt / Trunk Hotel Yoyogi", "Yoyogi Park · Tomigaya", "4.8", "Boutique luxury beside Yoyogi Park & Shibuya backstreets", 460),
+                        new CuratedHotel("tok-l3", "Hoshinoya Tokyo", "Otemachi", "4.9", "Modern luxury ryokan with rooftop onsen in central Tokyo", 540)
+                )
+        );
+
+        registerCity("kyoto",
+                List.of(
+                        new CuratedHotel("kyo-e1", "Piece Hostel Sanjo", "Kawaramachi · Sanjo", "4.7", "Design-forward budget stay steps from Nishiki Market & Pontocho", 78),
+                        new CuratedHotel("kyo-e2", "Hotel Intergate Kyoto Shijo Shinmachi", "Shijo Karasuma", "4.6", "Complimentary evening lounge & effortless subway connectivity", 92),
+                        new CuratedHotel("kyo-e3", "Sequence Kyoto Gojo", "Gojo · Karasuma", "4.5", "Minimalist rooms near Kamo River & Kyoto Station", 85)
+                ),
+                List.of(
+                        new CuratedHotel("kyo-c1", "Ace Hotel Kyoto", "Karasuma Oike", "4.8", "Kengo Kuma architecture with courtyard cafes in central Kyoto", 215),
+                        new CuratedHotel("kyo-c2", "Cross Hotel Kyoto", "Kawaramachi · Kamo River", "4.6", "Right between Gion geisha district and Nishiki Market dining", 165),
+                        new CuratedHotel("kyo-c3", "The Blossom Kyoto", "Gojo", "4.7", "Calm residential pocket with traditional bathhouse, 1 stop to Kyoto Stn", 155)
+                ),
+                List.of(
+                        new CuratedHotel("kyo-l1", "Park Hyatt Kyoto", "Higashiyama · Ninenzaka", "4.9", "Steps from Kiyomizu-dera overlooking Yasaka Pagoda at dawn", 580),
+                        new CuratedHotel("kyo-l2", "The Ritz-Carlton Kyoto", "Kamogawa Riverfront", "4.9", "Riverside serenity with private garden suites near Pontocho", 520),
+                        new CuratedHotel("kyo-l3", "Suiran Luxury Collection", "Arashiyama", "4.8", "Riverside retreat next to Bamboo Grove and Tenryu-ji", 470)
+                )
+        );
+
+        registerCity("paris",
+                List.of(
+                        new CuratedHotel("par-e1", "Hotel Jeanne d'Arc Le Marais", "Le Marais · Place des Vosges", "4.5", "Charming cobblestone courtyard surrounded by bakeries & galleries", 125),
+                        new CuratedHotel("par-e2", "CitizenM Paris Gare de Lyon", "Bastille · Seine East", "4.5", "Smart compact rooms with fast metro links across central Paris", 118),
+                        new CuratedHotel("par-e3", "Hotel des Arts Montmartre", "Montmartre · Abbesses", "4.6", "Quiet hillside street near cafes and Sacre-Coeur", 120)
+                ),
+                List.of(
+                        new CuratedHotel("par-c1", "Hotel Providence", "Canal Saint-Martin · Republique", "4.7", "Velvet-draped Parisian boutique stay near indie bistros", 230),
+                        new CuratedHotel("par-c2", "Hotel Fabric", "Oberkampf · Bastille", "4.7", "Former textile factory in a lively walkable dining district", 215),
+                        new CuratedHotel("par-c3", "Hotel Da Vinci & Spa", "Saint-Germain-des-Pres", "4.6", "Steps from the Louvre and Left Bank bookshops", 240)
+                ),
+                List.of(
+                        new CuratedHotel("par-l1", "Le Bristol Paris", "Faubourg Saint-Honore", "4.9", "Iconic garden-courtyard palace minutes from Champs-Elysees", 690),
+                        new CuratedHotel("par-l2", "Cheval Blanc Paris", "Pont Neuf · Louvre", "4.9", "Panoramic Seine views linking the Louvre and Notre-Dame", 750),
+                        new CuratedHotel("par-l3", "Cour des Vosges", "Le Marais · Place des Vosges", "4.8", "Aristocratic mansion suite overlooking Paris's oldest square", 480)
+                )
+        );
+
+        registerCity("london",
+                List.of(
+                        new CuratedHotel("lon-e1", "Hub by Premier Inn Soho", "Soho · Chinatown", "4.4", "Ultra-central compact stay walkable to West End & Covent Garden", 115),
+                        new CuratedHotel("lon-e2", "Point A Hotel Shoreditch", "Shoreditch · Liverpool St", "4.3", "Vibrant street-food & coffee hub with fast East-West tube lines", 105),
+                        new CuratedHotel("lon-e3", "Zedwell Piccadilly Circus", "Piccadilly · Leicester Sq", "4.2", "Cocoon-quiet rooms right in the heart of central London", 110)
+                ),
+                List.of(
+                        new CuratedHotel("lon-c1", "The Hoxton, Holborn", "Holborn · Bloomsbury", "4.6", "Lively lobby workspace minutes from the British Museum & Covent Garden", 225),
+                        new CuratedHotel("lon-c2", "Sea Containers London", "South Bank · Thames", "4.7", "Thames riverwalk doorstep connecting Tate Modern & Borough Market", 235),
+                        new CuratedHotel("lon-c3", "The Pilgrm", "Paddington · Hyde Park", "4.6", "Warm Victorian townhouse 15 min from Heathrow Express & Hyde Park", 195)
+                ),
+                List.of(
+                        new CuratedHotel("lon-l1", "Claridge's", "Mayfair", "4.9", "Art Deco Mayfair landmark steps from Bond Street & Hyde Park", 640),
+                        new CuratedHotel("lon-l2", "The Savoy", "Strand · Covent Garden", "4.9", "Historic Thameside grandeur beside theatres and Somerset House", 590),
+                        new CuratedHotel("lon-l3", "Ham Yard Hotel", "Soho · Piccadilly", "4.8", "Tucked-away courtyard sanctuary in bustling Soho", 490)
+                )
+        );
+
+        registerCity("new york",
+                List.of(
+                        new CuratedHotel("nyc-e1", "Pod 39 Hotel", "Midtown East · Grand Central", "4.3", "Rooftop terrace 2 blocks from Grand Central subway hub", 130),
+                        new CuratedHotel("nyc-e2", "Motto by Hilton Chelsea", "Chelsea · Flatiron", "4.4", "Micro-loft comfort near High Line & Eataly", 145),
+                        new CuratedHotel("nyc-e3", "Arlo SoHo", "Hudson Square · SoHo", "4.5", "Courtyard garden steps from SoHo cast-iron streets & Tribeca", 155)
+                ),
+                List.of(
+                        new CuratedHotel("nyc-c1", "The Ludlow Hotel", "Lower East Side", "4.7", "Industrial-chic skyline rooms near Chinatown & Katz's Deli", 260),
+                        new CuratedHotel("nyc-c2", "Ace Hotel Brooklyn", "Boerum Hill · Brooklyn", "4.6", "Design haven near 11 subway lines & Brooklyn Bridge walks", 235),
+                        new CuratedHotel("nyc-c3", "The Marlton Hotel", "Greenwich Village", "4.6", "Cozy historic fireplace lobby blocks from Washington Square Park", 250)
+                ),
+                List.of(
+                        new CuratedHotel("nyc-l1", "Aman New York", "Fifth Avenue · Central Park", "4.9", "Flagship urban sanctuary steps from Central Park South", 850),
+                        new CuratedHotel("nyc-l2", "The Mercer", "SoHo", "4.8", "Classic loft-style luxury in the heart of downtown SoHo", 590),
+                        new CuratedHotel("nyc-l3", "1 Hotel Brooklyn Bridge", "DUMBO · Waterfront", "4.8", "Eco-luxury overlooking Manhattan skyline & Brooklyn Bridge Park", 490)
+                )
+        );
+
+        registerCity("seoul",
+                List.of(
+                        new CuratedHotel("seo-e1", "Nine Tree Premier Myeongdong II", "Myeongdong · Euljiro", "4.6", "Quiet street beside Euljiro-3ga subway and street dining", 88),
+                        new CuratedHotel("seo-e2", "RYSE Autograph Collection (Compact)", "Hongdae", "4.5", "Artsy youth culture & airport railroad AREX direct stop", 98),
+                        new CuratedHotel("seo-e3", "Hotel28 Myeongdong", "Myeongdong Central", "4.5", "Cinema-inspired boutique stay walkable to palaces & markets", 92)
+                ),
+                List.of(
+                        new CuratedHotel("seo-c1", "L7 Hongdae by LOTTE", "Hongdae · Yeonnam-dong", "4.6", "Rooftop pool & direct rail to Incheon, surrounded by indie cafes", 155),
+                        new CuratedHotel("seo-c2", "Moxy Seoul Insadong", "Ikseon-dong · Jongno", "4.5", "Steps from Ikseon-dong hanok alleys & Gyeongbokgung Palace", 140),
+                        new CuratedHotel("seo-c3", "Glad Gangnam COEX Center", "Gangnam · Samseong", "4.5", "Seamless subway access to Seongsu-dong and Garosu-gil", 148)
+                ),
+                List.of(
+                        new CuratedHotel("seo-l1", "The Shilla Seoul", "Jangchung-dong · Namsan", "4.9", "Iconic Namsan hillside estate with sculpture park & pool", 390),
+                        new CuratedHotel("seo-l2", "Four Seasons Hotel Seoul", "Gwanghwamun", "4.9", "Steps from Gyeongbokgung Palace and Cheonggyecheon Stream", 440),
+                        new CuratedHotel("seo-l3", "Josun Palace Seoul", "Gangnam · Yeoksam", "4.8", "High-floor skyline dining & pool in upscale Gangnam", 410)
+                )
+        );
+
+        registerCity("bangkok",
+                List.of(
+                        new CuratedHotel("bkk-e1", "Ibis Styles Bangkok Silom", "Silom · Sala Daeng", "4.5", "Fresh rooftop pool right between BTS Sala Daeng & MRT Silom", 58),
+                        new CuratedHotel("bkk-e2", "ASAI Bangkok Chinatown", "Yaowarat · Chinatown", "4.7", "Steps from MRT Wat Mangkon & legendary night street food", 62),
+                        new CuratedHotel("bkk-e3", "The Quarter Ari by UHG", "Ari · Phahonyothin", "4.6", "Leafy cafe neighborhood with sky pool and BTS Skytrain access", 55)
+                ),
+                List.of(
+                        new CuratedHotel("bkk-c1", "The Standard, Bangkok Mahanakhon", "Sathorn · Chong Nonsi", "4.8", "Playful design icon connected directly to BTS Skytrain", 165),
+                        new CuratedHotel("bkk-c2", "Sala Rattanakosin Bangkok", "Old City · Wat Arun Riverfront", "4.6", "Terrace dining staring straight across the river at Wat Arun", 145),
+                        new CuratedHotel("bkk-c3", "Public House Bangkok", "Sukhumvit 31 · Phrom Phong", "4.6", "Social club-style boutique stay near Emsphere & Thonglor", 130)
+                ),
+                List.of(
+                        new CuratedHotel("bkk-l1", "Mandarin Oriental, Bangkok", "Chao Phraya River", "4.9", "Legendary riverside oasis with private teak shuttle boats", 520),
+                        new CuratedHotel("bkk-l2", "Capella Bangkok", "Charoenkrung Riverfront", "4.9", "All-suite riverfront sanctuary next to vibrant arts alleys", 580),
+                        new CuratedHotel("bkk-l3", "The Siam Hotel", "Dusit Riverfront", "4.9", "Bill Bensley antique courtyard hideaway on the Chao Phraya", 490)
+                )
+        );
+
+        registerCity("barcelona",
+                List.of(
+                        new CuratedHotel("bcn-e1", "Praktik Garden", "Eixample · Tetuan", "4.5", "Sunny terrace rooms walkable to Passeig de Gracia & Sagrada", 110),
+                        new CuratedHotel("bcn-e2", "Musik Boutique Hotel", "El Born", "4.6", "Tucked near Palau de la Musica and Ciutadella Park", 105),
+                        new CuratedHotel("bcn-e3", "Hotel Jazz", "Plaza Catalunya · Raval Edge", "4.6", "Rooftop plunge pool minutes from airport Aerobus & metro", 118)
+                ),
+                List.of(
+                        new CuratedHotel("bcn-c1", "H10 Cubik", "Gothic Quarter · Via Laietana", "4.7", "Geometric design stay bridging El Born and Gothic lanes", 195),
+                        new CuratedHotel("bcn-c2", "Casa Bonay", "Eixample · Gran Via", "4.6", "Local favorite with courtyard roastery & rooftop tapas", 185),
+                        new CuratedHotel("bcn-c3", "Yurbban Passage Hotel & Spa", "El Born · Urquinaona", "4.7", "Quiet passage steps from Gaudí sites and beach avenues", 205)
+                ),
+                List.of(
+                        new CuratedHotel("bcn-l1", "Mandarin Oriental, Barcelona", "Passeig de Gracia", "4.9", "Patricia Urquiola interiors steps from Casa Batllo", 490),
+                        new CuratedHotel("bcn-l2", "El Palace Barcelona", "Gran Via · Eixample", "4.8", "Rooftop Diana Garden overlooking classic Barcelona blocks", 420),
+                        new CuratedHotel("bcn-l3", "Hotel Arts Barcelona", "Barceloneta Waterfront", "4.8", "Seafront tower suites right beside the Mediterranean boardwalk", 450)
+                )
+        );
+
+        registerCity("rome",
+                List.of(
+                        new CuratedHotel("rom-e1", "The Beehive", "Termini · Esquilino", "4.7", "Spotless eco-boutique base steps from Termini trains & Colosseum walk", 95),
+                        new CuratedHotel("rom-e2", "Hotel Smeraldo", "Campo de' Fiori", "4.5", "Old-world terrace steps from Piazza Navona & Trastevere bridge", 115),
+                        new CuratedHotel("rom-e3", "Generator Rome", "Monti Edge · Termini", "4.4", "Budget-friendly design base near Monti trattorias", 88)
+                ),
+                List.of(
+                        new CuratedHotel("rom-c1", "The Fifteen Keys Hotel", "Monti", "4.8", "Ivy-clad townhouse in Rome's coolest artisan & wine bar village", 210),
+                        new CuratedHotel("rom-c2", "Chapter Roma", "Regola · Jewish Ghetto", "4.7", "Walkable to Pantheon, Campo de' Fiori, and Trastevere", 220),
+                        new CuratedHotel("rom-c3", "Donna Camilla Savelli", "Trastevere", "4.7", "Converted Borromini convent with tranquil hillside gardens", 195)
+                ),
+                List.of(
+                        new CuratedHotel("rom-l1", "Hotel de Russie", "Piazza del Popolo · Spanish Steps", "4.9", "Secret terraced gardens linking Spanish Steps & Villa Borghese", 620),
+                        new CuratedHotel("rom-l2", "Bulgari Hotel Roma", "Piazza Augusto Imperatore", "4.9", "Marble sanctuary minutes from Pantheon & Via Condotti", 780),
+                        new CuratedHotel("rom-l3", "Hotel Eden", "Via Veneto · Borghese", "4.8", "Panoramic terrace dining above Rome's historic rooftops", 540)
+                )
+        );
+
+        registerCity("singapore",
+                List.of(
+                        new CuratedHotel("sin-e1", "ST Signature Tanjong Pagar", "Tanjong Pagar · Chinatown", "4.4", "Smart co-living stay surrounded by hawker centers & MRT lines", 110),
+                        new CuratedHotel("sin-e2", "Hotel G Singapore", "Bencoolen · Bugis", "4.3", "Walkable to National Museum, Orchard Road & Kampong Glam", 105),
+                        new CuratedHotel("sin-e3", "KēSa House", "Keong Saik · Chinatown", "4.6", "Restored heritage shophouse steps from hip bars & Maxwell", 118)
+                ),
+                List.of(
+                        new CuratedHotel("sin-c1", "The Warehouse Hotel", "Robertson Quay", "4.7", "1895 riverfront spice warehouse converted into an architectural gem", 230),
+                        new CuratedHotel("sin-c2", "Mondrian Singapore Duxton", "Duxton Hill", "4.7", "Rooftop pool overlooking Chinatown heritage shophouses", 215),
+                        new CuratedHotel("sin-c3", "Naumi Hotel Singapore", "City Hall · Raffles", "4.6", "Boutique sanctuary 8 minutes on foot from Marina Bay & Bugis", 195)
+                ),
+                List.of(
+                        new CuratedHotel("sin-l1", "Raffles Singapore", "Beach Road · Civic District", "4.9", "Iconic colonial landmark of lush courtyards and butler suites", 690),
+                        new CuratedHotel("sin-l2", "Marina Bay Sands", "Marina Bay", "4.8", "World-famous infinity sky pool overlooking Gardens by the Bay", 580),
+                        new CuratedHotel("sin-l3", "Capella Singapore", "Sentosa Island", "4.9", "Rainforest villas minutes from quiet Palawan Beach coves", 620)
+                )
+        );
+
+        registerCity("lisbon",
+                List.of(
+                        new CuratedHotel("lis-e1", "The Independente Suites & Terrace", "Principe Real · Bairro Alto", "4.5", "Miradouro views steps from historic tram routes & cafes", 95),
+                        new CuratedHotel("lis-e2", "Browns Boutique Hotel", "Baixa · Chiado", "4.5", "Central flat walkable base linking Rossio & riverfront", 102),
+                        new CuratedHotel("lis-e3", "Mama Shelter Lisboa", "Marques de Pombal Edge", "4.6", "Playful rooms and rooftop bar steps from Avenida metro", 98)
+                ),
+                List.of(
+                        new CuratedHotel("lis-c1", "AlmaLusa Baixa/Chiado", "Praca do Municipio", "4.8", "Intimate townhouse square steps from Tagus river & tram 28", 195),
+                        new CuratedHotel("lis-c2", "The Lumiares Hotel & Spa", "Bairro Alto", "4.7", "Rooftop bar overlooking Lisbon rooftops & São Jorge Castle", 210),
+                        new CuratedHotel("lis-c3", "Memmo Alfama", "Alfama", "4.7", "Hidden red-tiled pool deck tucked inside Lisbon's oldest hillside", 185)
+                ),
+                List.of(
+                        new CuratedHotel("lis-l1", "Four Seasons Hotel Ritz Lisbon", "Parque Eduardo VII", "4.9", "Rooftop running track with sweeping river and city vistas", 520),
+                        new CuratedHotel("lis-l2", "Verride Palacio Santa Catarina", "Santa Catarina · Chiado", "4.9", "18th-century townhouse mansion overlooking the Tagus", 480),
+                        new CuratedHotel("lis-l3", "Bairro Alto Hotel", "Chiado · Praca Camoes", "4.9", "Pritzker-winning restoration at the crossroads of Lisbon culture", 460)
+                )
+        );
+
+        registerCity("osaka",
+                List.of(
+                        new CuratedHotel("osa-e1", "Hotel Hillarys Shinsaibashi", "Shinsaibashi · Dotonbori", "4.4", "Steps from Kuromon market & Neon canal dining", 78),
+                        new CuratedHotel("osa-e2", "Sotetsu Fresa Inn Kitahama", "Kitahama · Nakanoshima", "4.5", "Quiet riverside financial quarter 15 min from Kyoto Keihan line", 72),
+                        new CuratedHotel("osa-e3", "Hotel Forza Osaka Namba", "Dotonbori", "4.5", "Right above Dotonbori arcade for effortless late-night street food", 84)
+                ),
+                List.of(
+                        new CuratedHotel("osa-c1", "Cross Hotel Osaka", "Shinsaibashi · Midosuji", "4.6", "Tree-lined boulevard entrance, 2-minute walk to Dotonbori", 145),
+                        new CuratedHotel("osa-c2", "Zentis Osaka", "Dojimahama · Umeda", "4.7", "Calm riverside boutique stay ideal for Kyoto/Kobe day trips", 160),
+                        new CuratedHotel("osa-c3", "OMO7 Osaka by Hoshino Resorts", "Shin-Imamiya", "4.7", "Expansive lawn garden with direct JR/Nankai airport express links", 150)
+                ),
+                List.of(
+                        new CuratedHotel("osa-l1", "Conrad Osaka", "Nakanoshima", "4.9", "360-degree river skyline views halfway between Umeda and Namba", 420),
+                        new CuratedHotel("osa-l2", "The St. Regis Osaka", "Honmachi · Midosuji", "4.8", "Skyline butler hospitality centered on Osaka's main subway spine", 390),
+                        new CuratedHotel("osa-l3", "W Osaka", "Shinsaibashi · Midosuji", "4.7", "Tadao Ando black monolith facade above lively boutique blocks", 370)
+                )
+        );
     }
 
-    private static final List<String> EXCLUDED_PLACE_KEYWORDS = List.of(
-            "钟点房", "洗浴", "电竞", "网咖", "公寓日租", "招待所", "青旅", "足浴", "月子中心"
-    );
-
-    private static final List<String> ECONOMY_BRANDS = List.of(
-            "如家", "派柏", "汉庭", "7天", "七天", "速8", "格林豪泰", "锦江之星", "海友", "尚客优", "布丁"
-    );
-
-    private static final List<String> MIDSCALE_BRANDS = List.of(
-            "全季", "亚朵", "桔子", "橘子", "维也纳", "希尔顿欢朋", "欢朋", "美居", "漫心", "丽枫", "智选假日", "宜必思", "和颐"
-    );
-
-    private static final List<String> LUXURY_BRANDS = List.of(
-            "尼依格罗", "博舍", "君悦", "柏悦", "香格里拉", "希尔顿", "万豪", "洲际", "瑞吉",
-            "丽思", "华尔道夫", "安缦", "瑰丽", "康莱德", "威斯汀", "JW万豪", "四季", "悦榕庄", "索菲特"
-    );
+    private static void registerCity(
+            String key,
+            List<CuratedHotel> economy,
+            List<CuratedHotel> comfort,
+            List<CuratedHotel> luxury
+    ) {
+        Map<String, List<CuratedHotel>> tiers = new LinkedHashMap<>();
+        tiers.put("economy", economy);
+        tiers.put("comfort", comfort);
+        tiers.put("luxury", luxury);
+        CURATED_CITY_HOTELS.put(key, tiers);
+    }
 
     @Resource
-    private AMapComponent aMapComponent;
+    private GlobalGeoWeatherComponent globalGeoWeatherComponent;
 
     @Override
     public TripHotelSearchVO searchAndPredictHotels(TripHotelSearchRequest request) {
         if (request == null || !StringUtils.hasText(request.getDestination())) {
-            throw new BusinessException(400, "请输入目的地城市");
+            throw new BusinessException(400, "Please enter a destination city");
         }
 
         String destination = request.getDestination().trim();
@@ -84,6 +279,7 @@ public class HotelPricingServiceImpl implements HotelPricingService {
         int days = normalizeDays(request.getDays());
         int nights = Math.max(1, days - 1);
         LocalDate startDate = parseStartDate(request.getStartDate());
+        LocalDate endDate = startDate.plusDays(nights);
         String hotelTier = normalizeTier(request.getHotelTier());
         String hotelKeyword = StringUtils.hasText(request.getHotelKeyword())
                 ? request.getHotelKeyword().trim()
@@ -96,29 +292,36 @@ public class HotelPricingServiceImpl implements HotelPricingService {
         List<TripHotelVO> hotels = new ArrayList<>();
 
         if (StringUtils.hasText(hotelKeyword)) {
-            List<AMapComponent.AmapPoiRecord> matched = aMapComponent.searchHotels(destination, hotelKeyword);
-            if (!matched.isEmpty()) {
-                for (int i = 0; i < Math.min(3, matched.size()); i++) {
-                    AMapComponent.AmapPoiRecord poi = matched.get(i);
-                    int base = resolvePoiBasePrice(poi, hotelTier, tierBase, cityFactor, i);
-                    hotels.add(buildHotelVo(poi, destination, nights, base, season, "已指定偏好 · 位置直达商圈", "amap"));
+            List<GlobalGeoWeatherComponent.GlobalHotelRecord> liveMatches =
+                    globalGeoWeatherComponent.searchHotels(destination, hotelKeyword);
+            if (!liveMatches.isEmpty()) {
+                for (int i = 0; i < Math.min(3, liveMatches.size()); i++) {
+                    GlobalGeoWeatherComponent.GlobalHotelRecord rec = liveMatches.get(i);
+                    int base = resolveLiveRecordPrice(rec, hotelTier, tierBase, cityFactor, i);
+                    hotels.add(buildLiveHotelVo(rec, destination, nights, base, season, startDate, endDate, "Matched hotel · walkable area anchor"));
                 }
             } else {
-                int base = roundToTen((int) Math.round(tierBase * cityFactor));
-                hotels.add(buildCustomHotelVo(destination, hotelKeyword, nights, base, season));
+                int base = roundToFive((int) Math.round(tierBase * cityFactor));
+                hotels.add(buildCustomHotelVo(destination, hotelKeyword, nights, base, season, startDate, endDate));
             }
         } else {
-            List<AMapComponent.AmapPoiRecord> candidates = fetchCandidatesForTier(destination, hotelTier);
-            if (!candidates.isEmpty()) {
-                List<AMapComponent.AmapPoiRecord> picked = selectDiverseHotels(candidates, destination, hotelTier, cityFactor);
-                for (int i = 0; i < picked.size(); i++) {
-                    AMapComponent.AmapPoiRecord poi = picked.get(i);
-                    int base = resolvePoiBasePrice(poi, hotelTier, tierBase, cityFactor, i);
-                    String reason = buildHotelReason(poi, hotelTier, i);
-                    hotels.add(buildHotelVo(poi, destination, nights, base, season, reason, "amap"));
+            List<GlobalGeoWeatherComponent.GlobalHotelRecord> liveCandidates =
+                    globalGeoWeatherComponent.searchHotels(destination, resolveTierQueryKeyword(hotelTier));
+            if (!liveCandidates.isEmpty()) {
+                for (int i = 0; i < Math.min(3, liveCandidates.size()); i++) {
+                    GlobalGeoWeatherComponent.GlobalHotelRecord rec = liveCandidates.get(i);
+                    int base = resolveLiveRecordPrice(rec, hotelTier, tierBase, cityFactor, i);
+                    hotels.add(buildLiveHotelVo(rec, destination, nights, base, season, startDate, endDate, buildTierReason(hotelTier, rec.getArea())));
                 }
             } else {
-                hotels.addAll(buildFallbackDistrictHotels(destination, hotelTier, tierBase, cityFactor, nights, season));
+                List<CuratedHotel> curated = findCuratedHotels(destination, hotelTier);
+                if (curated != null && !curated.isEmpty()) {
+                    for (CuratedHotel ch : curated) {
+                        hotels.add(buildCuratedHotelVo(ch, destination, nights, season, startDate, endDate));
+                    }
+                } else {
+                    hotels.addAll(buildFallbackDistrictHotels(destination, hotelTier, tierBase, cityFactor, nights, season, startDate, endDate));
+                }
             }
         }
 
@@ -134,217 +337,89 @@ public class HotelPricingServiceImpl implements HotelPricingService {
         );
     }
 
-    private List<AMapComponent.AmapPoiRecord> fetchCandidatesForTier(String destination, String hotelTier) {
-        String coreDistrict = resolvePrimaryCoreDistrict(destination);
-        String tierKw = switch (hotelTier) {
-            case "economy" -> "快捷酒店 如家 汉庭";
-            case "luxury" -> "五星 豪华酒店";
-            default -> "全季 亚朵";
-        };
+    private List<CuratedHotel> findCuratedHotels(String destination, String hotelTier) {
+        String lower = destination.toLowerCase();
+        String matchedKey = null;
+        if (lower.contains("tokyo")) matchedKey = "tokyo";
+        else if (lower.contains("kyoto")) matchedKey = "kyoto";
+        else if (lower.contains("paris")) matchedKey = "paris";
+        else if (lower.contains("london")) matchedKey = "london";
+        else if (lower.contains("new york") || lower.equals("nyc")) matchedKey = "new york";
+        else if (lower.contains("seoul")) matchedKey = "seoul";
+        else if (lower.contains("bangkok")) matchedKey = "bangkok";
+        else if (lower.contains("barcelona")) matchedKey = "barcelona";
+        else if (lower.contains("rome") || lower.contains("roma")) matchedKey = "rome";
+        else if (lower.contains("singapore")) matchedKey = "singapore";
+        else if (lower.contains("lisbon") || lower.contains("lisboa")) matchedKey = "lisbon";
+        else if (lower.contains("osaka")) matchedKey = "osaka";
 
-        LinkedHashMap<String, AMapComponent.AmapPoiRecord> merged = new LinkedHashMap<>();
-
-        if (StringUtils.hasText(coreDistrict)) {
-            appendFiltered(merged, aMapComponent.searchHotels(destination, coreDistrict + " " + tierKw), hotelTier);
-            if (merged.size() < 4) {
-                appendFiltered(merged, aMapComponent.searchHotels(destination, coreDistrict + " 酒店"), hotelTier);
-            }
+        if (matchedKey == null) {
+            return null;
         }
-        if (merged.size() < 4) {
-            appendFiltered(merged, aMapComponent.searchHotels(destination, tierKw), hotelTier);
-        }
-        if (merged.size() < 3) {
-            appendFiltered(merged, aMapComponent.searchHotels(destination, "酒店"), hotelTier);
-        }
-
-        return new ArrayList<>(merged.values());
+        Map<String, List<CuratedHotel>> tierMap = CURATED_CITY_HOTELS.get(matchedKey);
+        return tierMap != null ? tierMap.getOrDefault(hotelTier, tierMap.get("comfort")) : null;
     }
 
-    private void appendFiltered(
-            LinkedHashMap<String, AMapComponent.AmapPoiRecord> target,
-            List<AMapComponent.AmapPoiRecord> source,
-            String hotelTier
-    ) {
-        if (source == null || source.isEmpty()) {
-            return;
-        }
-        for (AMapComponent.AmapPoiRecord item : source) {
-            if (!StringUtils.hasText(item.getName())) {
-                continue;
-            }
-            if (isExcludedPlace(item.getName(), hotelTier)) {
-                continue;
-            }
-            target.putIfAbsent(item.getName(), item);
-        }
-    }
-
-    private boolean isExcludedPlace(String name, String hotelTier) {
-        if ("economy".equals(hotelTier)) {
-            return name.contains("钟点房") || name.contains("洗浴") || name.contains("电竞") || name.contains("网咖") || name.contains("足浴");
-        }
-        for (String kw : EXCLUDED_PLACE_KEYWORDS) {
-            if (name.contains(kw)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private String resolvePrimaryCoreDistrict(String destination) {
-        for (Map.Entry<String, String> entry : CITY_CORE_DISTRICTS.entrySet()) {
-            if (destination.contains(entry.getKey())) {
-                String[] tokens = entry.getValue().split("\\s+");
-                return tokens.length > 0 ? tokens[0] : "";
-            }
-        }
-        return "";
-    }
-
-    private List<String> resolveCoreDistrictTokens(String destination) {
-        for (Map.Entry<String, String> entry : CITY_CORE_DISTRICTS.entrySet()) {
-            if (destination.contains(entry.getKey())) {
-                return Arrays.asList(entry.getValue().split("\\s+"));
-            }
-        }
-        return Collections.emptyList();
-    }
-
-    private List<AMapComponent.AmapPoiRecord> selectDiverseHotels(
-            List<AMapComponent.AmapPoiRecord> candidates,
+    private TripHotelVO buildCuratedHotelVo(
+            CuratedHotel ch,
             String destination,
-            String hotelTier,
-            double cityFactor
+            int nights,
+            SeasonProfile season,
+            LocalDate startDate,
+            LocalDate endDate
     ) {
-        List<String> coreTokens = resolveCoreDistrictTokens(destination);
-        double minTarget = switch (hotelTier) {
-            case "economy" -> 140 * cityFactor;
-            case "luxury" -> 680 * cityFactor;
-            default -> 320 * cityFactor;
-        };
-        double maxTarget = switch (hotelTier) {
-            case "economy" -> 420 * cityFactor;
-            case "luxury" -> 3500 * cityFactor;
-            default -> 860 * cityFactor;
-        };
-
-        List<AMapComponent.AmapPoiRecord> sorted = new ArrayList<>(candidates);
-        sorted.sort((a, b) -> {
-            int scoreA = scoreCandidateFit(a, coreTokens, hotelTier, minTarget, maxTarget);
-            int scoreB = scoreCandidateFit(b, coreTokens, hotelTier, minTarget, maxTarget);
-            if (scoreA != scoreB) {
-                return Integer.compare(scoreB, scoreA);
-            }
-            return Double.compare(parseRatingValue(b.getRating()), parseRatingValue(a.getRating()));
-        });
-
-        List<AMapComponent.AmapPoiRecord> picked = new ArrayList<>();
-        Set<String> seenAreas = new HashSet<>();
-        for (AMapComponent.AmapPoiRecord item : sorted) {
-            if (picked.size() >= 3) {
-                break;
-            }
-            String areaKey = StringUtils.hasText(item.getArea()) ? item.getArea() : item.getName();
-            if (seenAreas.add(areaKey) || sorted.size() <= 3) {
-                picked.add(item);
-            }
-        }
-        for (AMapComponent.AmapPoiRecord item : sorted) {
-            if (picked.size() >= 3) {
-                break;
-            }
-            if (!picked.contains(item)) {
-                picked.add(item);
-            }
-        }
-        return picked;
+        int predicted = Math.max(45, roundToFive((int) Math.round(ch.baseUsd * season.multiplier)));
+        return new TripHotelVO(
+                ch.id,
+                ch.name,
+                ch.area,
+                ch.area + ", " + destination,
+                null,
+                ch.rating,
+                ch.baseUsd,
+                predicted,
+                nights,
+                predicted * nights,
+                season.badge,
+                season.tone,
+                season.multiplier,
+                ch.reason,
+                "curated",
+                buildGoogleMapsUrl(destination, ch.name),
+                buildBookingUrl(destination, ch.name, startDate, endDate)
+        );
     }
 
-    private int scoreCandidateFit(
-            AMapComponent.AmapPoiRecord poi,
-            List<String> coreTokens,
-            String hotelTier,
-            double minTarget,
-            double maxTarget
-    ) {
-        int score = 0;
-        String text = ((poi.getName() != null ? poi.getName() : "") + " " + (poi.getArea() != null ? poi.getArea() : "") + " " + (poi.getAddress() != null ? poi.getAddress() : ""));
-
-        for (String token : coreTokens) {
-            if (text.contains(token)) {
-                score += 40;
-                break;
-            }
-        }
-
-        String name = poi.getName() != null ? poi.getName() : "";
-        boolean isEconomy = containsAny(name, ECONOMY_BRANDS);
-        boolean isMidscale = containsAny(name, MIDSCALE_BRANDS);
-        boolean isLuxury = containsAny(name, LUXURY_BRANDS);
-
-        if ("economy".equals(hotelTier)) {
-            if (isEconomy) score += 35;
-            if (isLuxury) score -= 25;
-        } else if ("comfort".equals(hotelTier)) {
-            if (isMidscale) score += 45;
-            if (isEconomy) score -= 50; // 舒适档位严防如家/派柏混入
-            if (isLuxury) score -= 15;
-        } else if ("luxury".equals(hotelTier)) {
-            if (isLuxury) score += 50;
-            if (isEconomy) score -= 80;
-            if (isMidscale) score -= 15;
-        }
-
-        if (poi.getCost() != null && poi.getCost() >= minTarget && poi.getCost() <= maxTarget) {
-            score += 20;
-        }
-        if (parseRatingValue(poi.getRating()) >= 4.6) {
-            score += 10;
-        }
-        return score;
-    }
-
-    private boolean containsAny(String target, List<String> keywords) {
-        for (String kw : keywords) {
-            if (target.contains(kw)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private TripHotelVO buildHotelVo(
-            AMapComponent.AmapPoiRecord poi,
+    private TripHotelVO buildLiveHotelVo(
+            GlobalGeoWeatherComponent.GlobalHotelRecord rec,
             String destination,
             int nights,
             int basePrice,
             SeasonProfile season,
-            String reason,
-            String source
+            LocalDate startDate,
+            LocalDate endDate,
+            String reason
     ) {
-        int predicted = Math.max(120, roundToTen((int) Math.round(basePrice * season.multiplier)));
-        int totalCost = predicted * nights;
-        String area = StringUtils.hasText(poi.getArea()) ? poi.getArea() : destination + "核心商圈";
-        String rating = StringUtils.hasText(poi.getRating()) ? poi.getRating() : "4.6";
-
+        int predicted = Math.max(45, roundToFive((int) Math.round(basePrice * season.multiplier)));
+        String area = StringUtils.hasText(rec.getArea()) ? rec.getArea() : destination + " Center";
         return new TripHotelVO(
-                StringUtils.hasText(poi.getId()) ? poi.getId() : "hotel-" + Math.abs(poi.getName().hashCode()),
-                poi.getName(),
+                StringUtils.hasText(rec.getId()) ? rec.getId() : "gp-" + Math.abs(rec.getName().hashCode()),
+                rec.getName(),
                 area,
-                StringUtils.hasText(poi.getAddress()) ? poi.getAddress() : area,
-                poi.getLocation(),
-                rating,
+                StringUtils.hasText(rec.getAddress()) ? rec.getAddress() : area,
+                rec.getLocation(),
+                StringUtils.hasText(rec.getRating()) ? rec.getRating() : "4.6",
                 basePrice,
                 predicted,
                 nights,
-                totalCost,
+                predicted * nights,
                 season.badge,
                 season.tone,
                 season.multiplier,
                 reason,
-                source,
-                buildAmapUrl(destination, poi.getName()),
-                buildCtripUrl(destination, poi.getName())
+                "google-places",
+                buildGoogleMapsUrl(destination, rec.getName()),
+                buildBookingUrl(destination, rec.getName(), startDate, endDate)
         );
     }
 
@@ -353,16 +428,18 @@ public class HotelPricingServiceImpl implements HotelPricingService {
             String hotelName,
             int nights,
             int basePrice,
-            SeasonProfile season
+            SeasonProfile season,
+            LocalDate startDate,
+            LocalDate endDate
     ) {
-        int predicted = Math.max(120, roundToTen((int) Math.round(basePrice * season.multiplier)));
+        int predicted = Math.max(45, roundToFive((int) Math.round(basePrice * season.multiplier)));
         return new TripHotelVO(
                 "custom-" + Math.abs(hotelName.hashCode()),
                 hotelName,
-                destination + "自选落脚点",
+                destination + " · Selected Stay",
                 hotelName,
                 null,
-                "自选",
+                "Custom",
                 basePrice,
                 predicted,
                 nights,
@@ -370,10 +447,10 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 season.badge,
                 season.tone,
                 season.multiplier,
-                "已锁定你的酒店，全程就近顺路排",
-                "estimate",
-                buildAmapUrl(destination, hotelName),
-                buildCtripUrl(destination, hotelName)
+                "Locked as your trip anchor — daily stops cluster around this area",
+                "custom",
+                buildGoogleMapsUrl(destination, hotelName),
+                buildBookingUrl(destination, hotelName, startDate, endDate)
         );
     }
 
@@ -383,28 +460,30 @@ public class HotelPricingServiceImpl implements HotelPricingService {
             int tierBase,
             double cityFactor,
             int nights,
-            SeasonProfile season
+            SeasonProfile season,
+            LocalDate startDate,
+            LocalDate endDate
     ) {
-        String tierLabel = switch (hotelTier) {
-            case "economy" -> "高性价比优选";
-            case "luxury" -> "地标轻奢酒店";
-            default -> "口碑舒适酒店";
+        String tierSuffix = switch (hotelTier) {
+            case "economy" -> "Smart Stay";
+            case "luxury" -> "Signature Collection";
+            default -> "Boutique Hotel";
         };
         String[][] presets = {
-                {destination + "市中心 · 地铁枢纽" + tierLabel, "市中心核心地铁沿线", "交通最顺，早晚少走回头路"},
-                {destination + "老城风貌区 · 人文精选住宿", "老街/文化地标片区", "下楼即逛吃，夜游步行回房"},
-                {destination + "江景/滨水商圈 · 度假精选酒店", "滨水景观商圈", "视野安静松弛，适合慢节奏"}
+                {destination + " City Center · Transit Hub " + tierSuffix, "Downtown & Central Transit", "Fastest transit links and walkable morning coffee spots"},
+                {destination + " Historic Quarter · Old Town " + tierSuffix, "Historic Center", "Step straight into heritage lanes, local bistros, and evening strolls"},
+                {destination + " Waterfront & Arts District · Quiet " + tierSuffix, "Waterfront & Arts District", "Calm residential rhythm with scenic waterfront paths"}
         };
         List<TripHotelVO> list = new ArrayList<>();
         for (int i = 0; i < presets.length; i++) {
-            int offset = (i == 0 ? 0 : (i == 1 ? -30 : 60));
-            int base = Math.max(150, roundToTen((int) Math.round(tierBase * cityFactor) + offset));
-            int predicted = Math.max(150, roundToTen((int) Math.round(base * season.multiplier)));
+            int offset = (i == 0 ? 0 : (i == 1 ? -10 : 15));
+            int base = Math.max(50, roundToFive((int) Math.round(tierBase * cityFactor) + offset));
+            int predicted = Math.max(50, roundToFive((int) Math.round(base * season.multiplier)));
             list.add(new TripHotelVO(
                     "est-" + i,
                     presets[i][0],
                     presets[i][1],
-                    presets[i][1],
+                    presets[i][1] + ", " + destination,
                     null,
                     "4.7",
                     base,
@@ -416,79 +495,55 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                     season.multiplier,
                     presets[i][2],
                     "estimate",
-                    buildAmapUrl(destination, presets[i][1]),
-                    buildCtripUrl(destination, destination)
+                    buildGoogleMapsUrl(destination, presets[i][1]),
+                    buildBookingUrl(destination, destination, startDate, endDate)
             ));
         }
         return list;
     }
 
-    private int resolvePoiBasePrice(
-            AMapComponent.AmapPoiRecord poi,
+    private int resolveLiveRecordPrice(
+            GlobalGeoWeatherComponent.GlobalHotelRecord rec,
             String hotelTier,
             int tierBase,
             double cityFactor,
             int index
     ) {
-        String name = poi.getName() != null ? poi.getName() : "";
-        boolean isEconomy = containsAny(name, ECONOMY_BRANDS);
-        boolean isMidscale = containsAny(name, MIDSCALE_BRANDS);
-        boolean isLuxury = containsAny(name, LUXURY_BRANDS);
-
-        // 1. 品牌真实区间保护，防止如家/派柏按舒适高价或奢华店按低价误算
-        if (isEconomy) {
-            int raw = (poi.getCost() != null && poi.getCost() >= 120 && poi.getCost() <= 340)
-                    ? (int) Math.round(poi.getCost())
-                    : (int) Math.round(250 * cityFactor + (index - 1) * 20);
-            return Math.min(340, Math.max(150, roundToTen(raw)));
+        if (rec.getPriceLevel() != null) {
+            int levelBase = switch (rec.getPriceLevel()) {
+                case 1 -> 85;
+                case 2 -> 155;
+                case 3 -> 285;
+                case 4 -> 460;
+                default -> tierBase;
+            };
+            return roundToFive((int) Math.round(levelBase * cityFactor + (index - 1) * 10));
         }
-        if (isLuxury) {
-            int raw = (poi.getCost() != null && poi.getCost() >= 650 && poi.getCost() <= 4500)
-                    ? (int) Math.round(poi.getCost())
-                    : (int) Math.round(1120 * cityFactor + (index - 1) * 90);
-            return Math.max(700, roundToTen(raw));
-        }
-        if (isMidscale) {
-            int raw = (poi.getCost() != null && poi.getCost() >= 280 && poi.getCost() <= 780)
-                    ? (int) Math.round(poi.getCost())
-                    : (int) Math.round(460 * cityFactor + (index - 1) * 35);
-            return Math.min(780, Math.max(290, roundToTen(raw)));
-        }
-
-        // 2. 非连锁酒店优先参考高德 biz_ext.cost，再按档位平滑
-        if (poi.getCost() != null && poi.getCost() >= 90 && poi.getCost() <= 5000) {
-            int raw = (int) Math.round(poi.getCost());
-            if ("economy".equals(hotelTier) && raw <= 420) return roundToTen(raw);
-            if ("comfort".equals(hotelTier) && raw >= 280 && raw <= 880) return roundToTen(raw);
-            if ("luxury".equals(hotelTier) && raw >= 650) return roundToTen(raw);
-            return roundToTen((int) Math.round((raw + tierBase * cityFactor) / 2.0));
-        }
-
-        int jitter = (index - 1) * 40;
-        return Math.max(150, roundToTen((int) Math.round(tierBase * cityFactor) + jitter));
+        return Math.max(55, roundToFive((int) Math.round(tierBase * cityFactor) + (index - 1) * 12));
     }
 
-    private String buildHotelReason(AMapComponent.AmapPoiRecord poi, String hotelTier, int idx) {
-        if (StringUtils.hasText(poi.getArea())) {
-            if (idx == 0) {
-                return "位于" + poi.getArea() + "，出行极顺";
-            }
-            if (idx == 1) {
-                return poi.getArea() + "周边吃喝密集";
-            }
-            return "近" + poi.getArea() + "，口碑稳妥";
-        }
+    private String resolveTierQueryKeyword(String hotelTier) {
         return switch (hotelTier) {
-            case "economy" -> "地铁近、性价比高的稳妥落脚点";
-            case "luxury" -> "服务配套完善，体验省心松弛";
-            default -> "商圈核心位置，通勤省时省力";
+            case "economy" -> "budget boutique hotel city center";
+            case "luxury" -> "5 star luxury hotel";
+            default -> "4 star boutique hotel central";
+        };
+    }
+
+    private String buildTierReason(String hotelTier, String area) {
+        String loc = StringUtils.hasText(area) ? area : "the city center";
+        return switch (hotelTier) {
+            case "economy" -> "Smart value stay in " + loc + " with easy transit access";
+            case "luxury" -> "Upscale service and prime location in " + loc;
+            default -> "Well-reviewed base in " + loc + " for walkable exploration";
         };
     }
 
     private SeasonProfile evaluateSeasonProfile(LocalDate startDate, int nights) {
         double sumMultiplier = 0.0;
-        boolean hasHoliday = false;
-        boolean hasSummer = false;
+        boolean hasMajorHoliday = false;
+        boolean hasSpringPeak = false;
+        boolean hasSummerPeak = false;
         boolean hasWeekend = false;
 
         for (int i = 0; i < nights; i++) {
@@ -498,81 +553,93 @@ public class HotelPricingServiceImpl implements HotelPricingService {
             DayOfWeek dow = d.getDayOfWeek();
 
             double mult = 1.0;
-            if ((m == 9 && day >= 30) || (m == 10 && day <= 6) || (m == 1 && day >= 25) || (m == 2 && day <= 16)) {
-                mult = 2.15;
-                hasHoliday = true;
-            } else if ((m == 4 && day >= 30) || (m == 5 && day <= 4)
-                    || (m == 12 && day == 31) || (m == 1 && day <= 2)
-                    || (m == 4 && day >= 3 && day <= 5)
-                    || (m == 6 && day >= 18 && day <= 21)) {
+            if ((m == 12 && day >= 23) || (m == 1 && day <= 3)) {
                 mult = 1.85;
-                hasHoliday = true;
-            } else if ((m == 7 && day >= 10) || (m == 8 && day <= 25)) {
-                mult = 1.35;
-                hasSummer = true;
+                hasMajorHoliday = true;
+            } else if ((m == 3 && day >= 28) || (m == 4 && day <= 12) || (m == 5 && day >= 1 && day <= 5)) {
+                mult = 1.45;
+                hasSpringPeak = true;
+            } else if ((m == 7) || (m == 8 && day <= 25)) {
+                mult = 1.32;
+                hasSummerPeak = true;
             } else if (dow == DayOfWeek.FRIDAY || dow == DayOfWeek.SATURDAY) {
-                mult = 1.22;
+                mult = 1.20;
                 hasWeekend = true;
             }
             sumMultiplier += mult;
         }
 
         double avg = Math.round((sumMultiplier / nights) * 100.0) / 100.0;
-        if (hasHoliday) {
+        if (hasMajorHoliday) {
             return new SeasonProfile(
                     avg,
-                    "节假日高溢价",
+                    "Holiday Peak",
                     "high",
-                    "所选日期跨法定节假日，酒店房价通常上浮 80%–120%，建议尽早锁房"
+                    "Dates span major year-end holidays — rates typically rise 70%–100%. Book early."
             );
         }
-        if (hasSummer) {
+        if (hasSpringPeak) {
             return new SeasonProfile(
                     avg,
-                    "暑期旺季波动",
+                    "Peak Season",
+                    "high",
+                    "Peak spring travel window — hotel rates typically run 35%–50% above baseline."
+            );
+        }
+        if (hasSummerPeak) {
+            return new SeasonProfile(
+                    avg,
+                    "Summer Peak",
                     "warm",
-                    "暑期出游高峰期，酒店房价较平季上浮约 30%–40%"
+                    "High summer demand — nightly rates typically run 25%–35% higher than off-peak."
             );
         }
         if (hasWeekend) {
             return new SeasonProfile(
                     avg,
-                    "周末小幅上浮",
+                    "Weekend Uplift",
                     "warm",
-                    "包含周五/周六晚房源，房价较平日高约 20%"
+                    "Includes Friday/Saturday nights — rates typically run ~20% higher than weekdays."
             );
         }
         return new SeasonProfile(
                 avg,
-                "平季好价",
+                "Off-Peak Value",
                 "calm",
-                "工作日平季出行，酒店供应充足且价格处于低位"
+                "Mid-week off-peak dates — ample room availability and favorable nightly rates."
         );
     }
 
     private double resolveCityCostFactor(String destination) {
         String d = destination.toLowerCase();
-        if (d.contains("上海") || d.contains("北京") || d.contains("香港") || d.contains("澳门")
-                || d.contains("三亚") || d.contains("东京") || d.contains("大阪")
-                || d.contains("新加坡") || d.contains("巴黎") || d.contains("伦敦") || d.contains("纽约")) {
-            return 1.32;
+        if (d.contains("tokyo") || d.contains("london") || d.contains("paris")
+                || d.contains("new york") || d.equals("nyc") || d.contains("zurich")
+                || d.contains("singapore") || d.contains("sydney") || d.contains("san francisco")
+                || d.contains("amsterdam") || d.contains("hong kong") || d.contains("venice")
+                || d.contains("rome") || d.contains("geneva") || d.contains("milan")) {
+            return 1.35;
         }
-        if (d.contains("杭州") || d.contains("深圳") || d.contains("广州") || d.contains("苏州")
-                || d.contains("南京") || d.contains("厦门") || d.contains("成都")) {
+        if (d.contains("kyoto") || d.contains("osaka") || d.contains("seoul")
+                || d.contains("barcelona") || d.contains("lisbon") || d.contains("berlin")
+                || d.contains("melbourne") || d.contains("taipei") || d.contains("prague")
+                || d.contains("vienna") || d.contains("madrid") || d.contains("shanghai")
+                || d.contains("beijing") || d.contains("toronto") || d.contains("vancouver")) {
             return 1.05;
         }
-        if (d.contains("大理") || d.contains("丽江") || d.contains("清迈") || d.contains("长沙")
-                || d.contains("重庆") || d.contains("西安") || d.contains("青岛")) {
-            return 0.90;
+        if (d.contains("bangkok") || d.contains("chiang mai") || d.contains("bali")
+                || d.contains("hanoi") || d.contains("ho chi minh") || d.contains("kuala lumpur")
+                || d.contains("mexico city") || d.contains("istanbul") || d.contains("budapest")
+                || d.contains("chengdu") || d.contains("chongqing") || d.contains("xi'an") || d.contains("penang")) {
+            return 0.72;
         }
         return 1.0;
     }
 
     private int resolveTierBasePrice(String tier) {
         return switch (tier) {
-            case "economy" -> 250;
-            case "luxury" -> 1080;
-            default -> 480;
+            case "economy" -> 85;
+            case "luxury" -> 340;
+            default -> 165;
         };
     }
 
@@ -605,29 +672,23 @@ public class HotelPricingServiceImpl implements HotelPricingService {
         return LocalDate.now().plusDays(3);
     }
 
-    private double parseRatingValue(String rating) {
-        if (!StringUtils.hasText(rating)) {
-            return 4.2;
-        }
-        try {
-            return Double.parseDouble(rating.trim());
-        } catch (NumberFormatException e) {
-            return 4.2;
-        }
+    private int roundToFive(int val) {
+        return Math.max(45, ((val + 2) / 5) * 5);
     }
 
-    private int roundToTen(int val) {
-        return Math.max(100, ((val + 5) / 10) * 10);
+    private String buildGoogleMapsUrl(String city, String name) {
+        String q = URLEncoder.encode((name + ", " + city).trim(), StandardCharsets.UTF_8);
+        return "https://www.google.com/maps/search/?api=1&query=" + q;
     }
 
-    private String buildAmapUrl(String city, String name) {
-        String q = URLEncoder.encode((city + " " + name).trim(), StandardCharsets.UTF_8);
-        return "https://uri.amap.com/search?keyword=" + q;
+    private String buildBookingUrl(String city, String name, LocalDate checkin, LocalDate checkout) {
+        String ss = URLEncoder.encode((name + " " + city).trim(), StandardCharsets.UTF_8);
+        return "https://www.booking.com/searchresults.html?ss=" + ss
+                + "&checkin=" + checkin.format(DATE_FMT)
+                + "&checkout=" + checkout.format(DATE_FMT);
     }
 
-    private String buildCtripUrl(String city, String name) {
-        String q = URLEncoder.encode((city + " " + name).trim(), StandardCharsets.UTF_8);
-        return "https://hotels.ctrip.com/hotels/list?keyword=" + q;
+    private record CuratedHotel(String id, String name, String area, String rating, String reason, int baseUsd) {
     }
 
     private static class SeasonProfile {
