@@ -68,6 +68,24 @@ public class SitemapController {
         appendStaticUrl(xml, baseUrl + "/tools/timestamp", "0.8", "weekly");
         appendStaticUrl(xml, baseUrl + "/tools/md5-hash", "0.8", "weekly");
         appendStaticUrl(xml, baseUrl + "/trip", "0.9", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/tokyo-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/tokyo-5-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/kyoto-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/osaka-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/seoul-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/seoul-4-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/shanghai-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/bangkok-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/singapore-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/paris-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/paris-4-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/london-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/london-4-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/rome-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/barcelona-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/lisbon-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/new-york-3-day-itinerary", "0.85", "weekly");
+        appendStaticUrl(xml, baseUrl + "/trip/guides/new-york-4-day-itinerary", "0.85", "weekly");
         appendStaticUrl(xml, baseUrl + "/blog/guestbook", "0.6", "weekly");
         appendStaticUrl(xml, baseUrl + "/downloads", "0.6", "monthly");
 
