@@ -54,7 +54,7 @@ public class SitemapController {
         xml.append("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
 
         appendStaticUrl(xml, baseUrl + "/", "1.0", "daily");
-        appendStaticUrl(xml, baseUrl + "/blog", "0.9", "daily");
+        appendStaticUrl(xml, baseUrl + "/notes", "0.9", "daily");
         appendStaticUrl(xml, baseUrl + "/quant-lab", "0.8", "daily");
         appendStaticUrl(xml, baseUrl + "/tools", "0.9", "weekly");
         appendStaticUrl(xml, baseUrl + "/tools/excel-merge", "0.8", "weekly");
@@ -86,8 +86,9 @@ public class SitemapController {
         appendStaticUrl(xml, baseUrl + "/trip/guides/lisbon-3-day-itinerary", "0.85", "weekly");
         appendStaticUrl(xml, baseUrl + "/trip/guides/new-york-3-day-itinerary", "0.85", "weekly");
         appendStaticUrl(xml, baseUrl + "/trip/guides/new-york-4-day-itinerary", "0.85", "weekly");
-        appendStaticUrl(xml, baseUrl + "/blog/guestbook", "0.6", "weekly");
-        appendStaticUrl(xml, baseUrl + "/downloads", "0.6", "monthly");
+        appendStaticUrl(xml, baseUrl + "/notes/guestbook", "0.6", "weekly");
+        appendStaticUrl(xml, baseUrl + "/resources", "0.7", "monthly");
+        appendStaticUrl(xml, baseUrl + "/shred", "0.7", "monthly");
 
         // Published articles (canonical route: /post/{id})
         for (BlogArticle article : articles) {
@@ -136,7 +137,7 @@ public class SitemapController {
         xml.append("<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n");
         xml.append("  <channel>\n");
         xml.append("    <title>").append(escapeXml("NEXTIFY — Cassian 的技术博客")).append("</title>\n");
-        xml.append("    <link>").append(escapeXml(baseUrl + "/blog")).append("</link>\n");
+        xml.append("    <link>").append(escapeXml(baseUrl + "/notes")).append("</link>\n");
         xml.append("    <atom:link href=\"").append(escapeXml(baseUrl + "/rss"))
                 .append("\" rel=\"self\" type=\"application/rss+xml\" />\n");
         xml.append("    <description>").append(escapeXml("Cassian 的个人技术博客，记录后端架构、前端工程、AI Agent 与量化实验。")).append("</description>\n");
