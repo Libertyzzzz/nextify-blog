@@ -23,6 +23,8 @@ public class TripPlanVO {
     private String stayArea;
     private String bestTips;
     private String weatherSource;
+    private String region;
+    private String currency;
     private Boolean cached;
     private String generatedAt;
     private Integer remainingQuota;

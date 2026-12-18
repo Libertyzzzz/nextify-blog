@@ -20,4 +20,6 @@ public class TripHotelSearchVO {
     private String seasonTone;
     private String priceNote;
     private List<TripHotelVO> hotels;
+    private String region;
+    private String currency;
 }

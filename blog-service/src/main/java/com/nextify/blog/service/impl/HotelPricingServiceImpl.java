@@ -1,7 +1,9 @@
 package com.nextify.blog.service.impl;
 
 import com.nextify.blog.common.exception.BusinessException;
+import com.nextify.blog.common.third.AMapComponent;
 import com.nextify.blog.common.third.GlobalGeoWeatherComponent;
+import com.nextify.blog.common.third.TripRegionResolver;
 import com.nextify.blog.dto.TripHotelSearchRequest;
 import com.nextify.blog.service.HotelPricingService;
 import com.nextify.blog.vo.TripHotelSearchVO;
@@ -265,6 +267,10 @@ public class HotelPricingServiceImpl implements HotelPricingService {
 
     @Resource
     private GlobalGeoWeatherComponent globalGeoWeatherComponent;
+    @Resource
+    private AMapComponent amapComponent;
+    @Resource
+    private TripRegionResolver tripRegionResolver;
 
     @Override
     public TripHotelSearchVO searchAndPredictHotels(TripHotelSearchRequest request) {
@@ -285,7 +291,15 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 ? request.getHotelKeyword().trim()
                 : "";
 
-        SeasonProfile season = evaluateSeasonProfile(startDate, nights);
+        TripRegionResolver.ResolvedRegion resolved = tripRegionResolver.resolve(destination);
+        if (resolved.isMainlandChina()) {
+            return searchMainlandChinaHotels(
+                    destination, resolved, days, nights, startDate, endDate, hotelTier, hotelKeyword
+            );
+        }
+
+        boolean zh = resolved.isPreferChinese();
+        SeasonProfile season = evaluateSeasonProfile(startDate, nights, zh);
         double cityFactor = resolveCityCostFactor(destination);
         int tierBase = resolveTierBasePrice(hotelTier);
 
@@ -298,11 +312,12 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 for (int i = 0; i < Math.min(3, liveMatches.size()); i++) {
                     GlobalGeoWeatherComponent.GlobalHotelRecord rec = liveMatches.get(i);
                     int base = resolveLiveRecordPrice(rec, hotelTier, tierBase, cityFactor, i);
-                    hotels.add(buildLiveHotelVo(rec, destination, nights, base, season, startDate, endDate, "Matched hotel · walkable area anchor"));
+                    hotels.add(buildLiveHotelVo(rec, destination, nights, base, season, startDate, endDate,
+                            zh ? "匹配酒店 · 步行/通勤便利锚点" : "Matched hotel · walkable area anchor"));
                 }
             } else {
                 int base = roundToFive((int) Math.round(tierBase * cityFactor));
-                hotels.add(buildCustomHotelVo(destination, hotelKeyword, nights, base, season, startDate, endDate));
+                hotels.add(buildCustomHotelVo(destination, hotelKeyword, nights, base, season, startDate, endDate, zh));
             }
         } else {
             List<GlobalGeoWeatherComponent.GlobalHotelRecord> liveCandidates =
@@ -311,7 +326,7 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 for (int i = 0; i < Math.min(3, liveCandidates.size()); i++) {
                     GlobalGeoWeatherComponent.GlobalHotelRecord rec = liveCandidates.get(i);
                     int base = resolveLiveRecordPrice(rec, hotelTier, tierBase, cityFactor, i);
-                    hotels.add(buildLiveHotelVo(rec, destination, nights, base, season, startDate, endDate, buildTierReason(hotelTier, rec.getArea())));
+                    hotels.add(buildLiveHotelVo(rec, destination, nights, base, season, startDate, endDate, buildTierReason(hotelTier, rec.getArea(), zh)));
                 }
             } else {
                 List<CuratedHotel> curated = findCuratedHotels(destination, hotelTier);
@@ -320,7 +335,7 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                         hotels.add(buildCuratedHotelVo(ch, destination, nights, season, startDate, endDate));
                     }
                 } else {
-                    hotels.addAll(buildFallbackDistrictHotels(destination, hotelTier, tierBase, cityFactor, nights, season, startDate, endDate));
+                    hotels.addAll(buildFallbackDistrictHotels(destination, hotelTier, tierBase, cityFactor, nights, season, startDate, endDate, zh));
                 }
             }
         }
@@ -333,7 +348,67 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 season.badge,
                 season.tone,
                 season.note,
-                hotels
+                hotels,
+                "global",
+                "USD"
+        );
+    }
+
+    private TripHotelSearchVO searchMainlandChinaHotels(
+            String destination,
+            TripRegionResolver.ResolvedRegion resolved,
+            int days,
+            int nights,
+            LocalDate startDate,
+            LocalDate endDate,
+            String hotelTier,
+            String hotelKeyword
+    ) {
+        String queryCity = StringUtils.hasText(resolved.getAmapCityQuery()) ? resolved.getAmapCityQuery() : destination;
+        boolean zh = resolved.isPreferChinese();
+        SeasonProfile season = evaluateChinaSeasonProfile(startDate, nights, zh);
+        double cityFactor = resolveChinaCityCostFactor(queryCity);
+        int tierBase = resolveChinaTierBasePrice(hotelTier);
+
+        List<TripHotelVO> hotels = new ArrayList<>();
+        if (StringUtils.hasText(hotelKeyword)) {
+            List<AMapComponent.AmapPoiRecord> pois = amapComponent.searchHotels(queryCity, hotelKeyword);
+            if (!pois.isEmpty()) {
+                for (int i = 0; i < Math.min(3, pois.size()); i++) {
+                    AMapComponent.AmapPoiRecord poi = pois.get(i);
+                    int base = resolveChinaPoiPrice(poi, tierBase, cityFactor, i);
+                    hotels.add(buildAmapHotelVo(poi, queryCity, nights, base, season,
+                            zh ? "指定酒店 · 高德实景锚点" : "Matched stay · AMap verified anchor"));
+                }
+            } else {
+                int base = roundToTen((int) Math.round(tierBase * cityFactor));
+                hotels.add(buildCustomChinaHotelVo(destination, queryCity, hotelKeyword, nights, base, season, zh));
+            }
+        } else {
+            List<AMapComponent.AmapPoiRecord> pois = amapComponent.searchHotels(queryCity, resolveChinaTierQueryKeyword(hotelTier));
+            if (!pois.isEmpty()) {
+                for (int i = 0; i < Math.min(3, pois.size()); i++) {
+                    AMapComponent.AmapPoiRecord poi = pois.get(i);
+                    int base = resolveChinaPoiPrice(poi, tierBase, cityFactor, i);
+                    hotels.add(buildAmapHotelVo(poi, queryCity, nights, base, season,
+                            buildChinaTierReason(hotelTier, poi.getArea(), zh)));
+                }
+            } else {
+                hotels.addAll(buildChinaFallbackDistrictHotels(destination, queryCity, hotelTier, tierBase, cityFactor, nights, season, zh));
+            }
+        }
+
+        return new TripHotelSearchVO(
+                destination,
+                startDate.format(DATE_FMT),
+                days,
+                nights,
+                season.badge,
+                season.tone,
+                season.note,
+                hotels,
+                "cn",
+                "CNY"
         );
     }
 
@@ -385,8 +460,12 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 season.multiplier,
                 ch.reason,
                 "curated",
+                null,
+                null,
                 buildGoogleMapsUrl(destination, ch.name),
-                buildBookingUrl(destination, ch.name, startDate, endDate)
+                buildBookingUrl(destination, ch.name, startDate, endDate),
+                "global",
+                "USD"
         );
     }
 
@@ -418,8 +497,12 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 season.multiplier,
                 reason,
                 "google-places",
+                null,
+                null,
                 buildGoogleMapsUrl(destination, rec.getName()),
-                buildBookingUrl(destination, rec.getName(), startDate, endDate)
+                buildBookingUrl(destination, rec.getName(), startDate, endDate),
+                "global",
+                "USD"
         );
     }
 
@@ -430,13 +513,14 @@ public class HotelPricingServiceImpl implements HotelPricingService {
             int basePrice,
             SeasonProfile season,
             LocalDate startDate,
-            LocalDate endDate
+            LocalDate endDate,
+            boolean zh
     ) {
         int predicted = Math.max(45, roundToFive((int) Math.round(basePrice * season.multiplier)));
         return new TripHotelVO(
                 "custom-" + Math.abs(hotelName.hashCode()),
                 hotelName,
-                destination + " · Selected Stay",
+                zh ? destination + " · 自选区域" : destination + " · Selected Stay",
                 hotelName,
                 null,
                 "Custom",
@@ -447,10 +531,14 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                 season.badge,
                 season.tone,
                 season.multiplier,
-                "Locked as your trip anchor — daily stops cluster around this area",
+                zh ? "已锁定为行程锚点，每日路线将围绕此片区动线串联" : "Locked as your trip anchor — daily stops cluster around this area",
                 "custom",
+                null,
+                null,
                 buildGoogleMapsUrl(destination, hotelName),
-                buildBookingUrl(destination, hotelName, startDate, endDate)
+                buildBookingUrl(destination, hotelName, startDate, endDate),
+                "global",
+                "USD"
         );
     }
 
@@ -462,14 +550,27 @@ public class HotelPricingServiceImpl implements HotelPricingService {
             int nights,
             SeasonProfile season,
             LocalDate startDate,
-            LocalDate endDate
+            LocalDate endDate,
+            boolean zh
     ) {
-        String tierSuffix = switch (hotelTier) {
+        String tierSuffix = zh
+                ? switch (hotelTier) {
+            case "economy" -> "精选轻居";
+            case "luxury" -> "奢华甄选";
+            default -> "品质设计酒店";
+        }
+                : switch (hotelTier) {
             case "economy" -> "Smart Stay";
             case "luxury" -> "Signature Collection";
             default -> "Boutique Hotel";
         };
-        String[][] presets = {
+        String[][] presets = zh
+                ? new String[][]{
+                {destination + " 市中心枢纽 · " + tierSuffix, "市中心交通枢纽", "交通最省时，周边咖啡与夜宵选择丰富"},
+                {destination + " 老城历史街区 · " + tierSuffix, "历史人文核心区", "步行直达地标景点与街区老店"},
+                {destination + " 滨水艺术片区 · " + tierSuffix, "滨水休闲片区", "氛围松弛安静，适合晚间散步与看景"}
+        }
+                : new String[][]{
                 {destination + " City Center · Transit Hub " + tierSuffix, "Downtown & Central Transit", "Fastest transit links and walkable morning coffee spots"},
                 {destination + " Historic Quarter · Old Town " + tierSuffix, "Historic Center", "Step straight into heritage lanes, local bistros, and evening strolls"},
                 {destination + " Waterfront & Arts District · Quiet " + tierSuffix, "Waterfront & Arts District", "Calm residential rhythm with scenic waterfront paths"}
@@ -495,11 +596,285 @@ public class HotelPricingServiceImpl implements HotelPricingService {
                     season.multiplier,
                     presets[i][2],
                     "estimate",
+                    null,
+                    null,
                     buildGoogleMapsUrl(destination, presets[i][1]),
-                    buildBookingUrl(destination, destination, startDate, endDate)
+                    buildBookingUrl(destination, destination, startDate, endDate),
+                    "global",
+                    "USD"
             ));
         }
         return list;
+    }
+
+    private TripHotelVO buildAmapHotelVo(
+            AMapComponent.AmapPoiRecord poi,
+            String queryCity,
+            int nights,
+            int basePrice,
+            SeasonProfile season,
+            String reason
+    ) {
+        int predicted = Math.max(120, roundToTen((int) Math.round(basePrice * season.multiplier)));
+        String area = StringUtils.hasText(poi.getArea()) ? poi.getArea() : queryCity + "核心区";
+        return new TripHotelVO(
+                StringUtils.hasText(poi.getId()) ? poi.getId() : "amap-" + Math.abs(poi.getName().hashCode()),
+                poi.getName(),
+                area,
+                StringUtils.hasText(poi.getAddress()) ? poi.getAddress() : area,
+                poi.getLocation(),
+                StringUtils.hasText(poi.getRating()) ? poi.getRating() : "4.6",
+                basePrice,
+                predicted,
+                nights,
+                predicted * nights,
+                season.badge,
+                season.tone,
+                season.multiplier,
+                reason,
+                "amap",
+                buildAmapUrl(queryCity, poi.getName()),
+                buildCtripUrl(queryCity, poi.getName()),
+                null,
+                null,
+                "cn",
+                "CNY"
+        );
+    }
+
+    private TripHotelVO buildCustomChinaHotelVo(
+            String destination,
+            String queryCity,
+            String hotelName,
+            int nights,
+            int basePrice,
+            SeasonProfile season,
+            boolean zh
+    ) {
+        int predicted = Math.max(120, roundToTen((int) Math.round(basePrice * season.multiplier)));
+        return new TripHotelVO(
+                "custom-cn-" + Math.abs(hotelName.hashCode()),
+                hotelName,
+                zh ? destination + " · 自选区域" : destination + " · Selected Stay",
+                hotelName,
+                null,
+                zh ? "自选" : "Custom",
+                basePrice,
+                predicted,
+                nights,
+                predicted * nights,
+                season.badge,
+                season.tone,
+                season.multiplier,
+                zh ? "已锁定为行程锚点，每日路线将围绕此片区动线规划" : "Locked as your trip anchor — daily routes cluster around this area",
+                "custom",
+                buildAmapUrl(queryCity, hotelName),
+                buildCtripUrl(queryCity, hotelName),
+                null,
+                null,
+                "cn",
+                "CNY"
+        );
+    }
+
+    private List<TripHotelVO> buildChinaFallbackDistrictHotels(
+            String destination,
+            String queryCity,
+            String hotelTier,
+            int tierBase,
+            double cityFactor,
+            int nights,
+            SeasonProfile season,
+            boolean zh
+    ) {
+        String tierSuffix = zh
+                ? switch (hotelTier) {
+            case "economy" -> "精选轻居";
+            case "luxury" -> "奢华甄选";
+            default -> "品质设计酒店";
+        }
+                : switch (hotelTier) {
+            case "economy" -> "Smart Stay";
+            case "luxury" -> "Signature Collection";
+            default -> "Boutique Hotel";
+        };
+        String[][] presets = zh
+                ? new String[][]{
+                {destination + " 市中心地铁枢纽 · " + tierSuffix, "市中心商圈", "地铁换乘最方便，早茶与夜宵步行可达"},
+                {destination + " 老街人文片区 · " + tierSuffix, "历史风貌街区", "推门即老城烟火气，串联主要景点不绕路"},
+                {destination + " 滨水公园片区 · " + tierSuffix, "滨水休闲区", "环境安静舒心，适合带家人或情侣慢节奏度假"}
+        }
+                : new String[][]{
+                {destination + " Central Metro Hub · " + tierSuffix, "Downtown Core", "Fastest subway access and lively evening dining streets"},
+                {destination + " Historic Quarter · " + tierSuffix, "Old Town District", "Steps from heritage alleys, local teahouses, and landmarks"},
+                {destination + " Waterfront District · " + tierSuffix, "Riverside Quiet Zone", "Calm residential pace with scenic evening promenades"}
+        };
+        List<TripHotelVO> list = new ArrayList<>();
+        for (int i = 0; i < presets.length; i++) {
+            int offset = (i == 0 ? 0 : (i == 1 ? -30 : 50));
+            int base = Math.max(130, roundToTen((int) Math.round(tierBase * cityFactor) + offset));
+            int predicted = Math.max(130, roundToTen((int) Math.round(base * season.multiplier)));
+            list.add(new TripHotelVO(
+                    "est-cn-" + i,
+                    presets[i][0],
+                    presets[i][1],
+                    presets[i][1] + " · " + destination,
+                    null,
+                    "4.7",
+                    base,
+                    predicted,
+                    nights,
+                    predicted * nights,
+                    season.badge,
+                    season.tone,
+                    season.multiplier,
+                    presets[i][2],
+                    "estimate",
+                    buildAmapUrl(queryCity, presets[i][1]),
+                    buildCtripUrl(queryCity, destination),
+                    null,
+                    null,
+                    "cn",
+                    "CNY"
+            ));
+        }
+        return list;
+    }
+
+    private int resolveChinaPoiPrice(
+            AMapComponent.AmapPoiRecord poi,
+            int tierBase,
+            double cityFactor,
+            int index
+    ) {
+        if (poi.getCost() != null && poi.getCost() >= 100 && poi.getCost() <= 5000) {
+            return roundToTen((int) Math.round(poi.getCost()));
+        }
+        return Math.max(130, roundToTen((int) Math.round(tierBase * cityFactor) + (index - 1) * 30));
+    }
+
+    private String resolveChinaTierQueryKeyword(String hotelTier) {
+        return switch (hotelTier) {
+            case "economy" -> "快捷酒店";
+            case "luxury" -> "五星级酒店";
+            default -> "品质酒店";
+        };
+    }
+
+    private String buildChinaTierReason(String hotelTier, String area, boolean zh) {
+        String loc = StringUtils.hasText(area) ? area : (zh ? "核心商圈" : "city center");
+        if (zh) {
+            return switch (hotelTier) {
+                case "economy" -> "高德真实锚点 · 位于「" + loc + "」，性价比高且交通便利";
+                case "luxury" -> "高德真实锚点 · 位于「" + loc + "」，服务与住行体验出众";
+                default -> "高德真实锚点 · 位于「" + loc + "」，口碑稳定且逛吃顺路";
+            };
+        }
+        return switch (hotelTier) {
+            case "economy" -> "AMap verified stay in " + loc + " with smart value & transit access";
+            case "luxury" -> "AMap verified luxury stay in " + loc + " with prime service";
+            default -> "AMap verified stay in " + loc + " for walkable exploration";
+        };
+    }
+
+    private double resolveChinaCityCostFactor(String city) {
+        if (city == null) return 1.0;
+        if (city.contains("北京") || city.contains("上海") || city.contains("深圳") || city.contains("三亚")) {
+            return 1.35;
+        }
+        if (city.contains("杭州") || city.contains("广州") || city.contains("厦门") || city.contains("南京")
+                || city.contains("苏州") || city.contains("成都")) {
+            return 1.15;
+        }
+        if (city.contains("贵阳") || city.contains("南宁") || city.contains("兰州") || city.contains("哈尔滨")
+                || city.contains("长春") || city.contains("洛阳") || city.contains("景德镇")) {
+            return 0.85;
+        }
+        return 1.0;
+    }
+
+    private int resolveChinaTierBasePrice(String tier) {
+        return switch (tier) {
+            case "economy" -> 220;
+            case "luxury" -> 1100;
+            default -> 460;
+        };
+    }
+
+    private SeasonProfile evaluateChinaSeasonProfile(LocalDate startDate, int nights, boolean zh) {
+        double sumMultiplier = 0.0;
+        boolean hasGoldenWeek = false;
+        boolean hasSpringFestival = false;
+        boolean hasSummer = false;
+        boolean hasWeekend = false;
+
+        for (int i = 0; i < nights; i++) {
+            LocalDate d = startDate.plusDays(i);
+            int m = d.getMonthValue();
+            int day = d.getDayOfMonth();
+            DayOfWeek dow = d.getDayOfWeek();
+
+            double mult = 1.0;
+            if ((m == 10 && day >= 1 && day <= 7) || (m == 5 && day >= 1 && day <= 5)) {
+                mult = 1.65;
+                hasGoldenWeek = true;
+            } else if ((m == 1 && day >= 25) || (m == 2 && day <= 15)) {
+                mult = 1.55;
+                hasSpringFestival = true;
+            } else if ((m == 7) || (m == 8 && day <= 25)) {
+                mult = 1.28;
+                hasSummer = true;
+            } else if (dow == DayOfWeek.FRIDAY || dow == DayOfWeek.SATURDAY) {
+                mult = 1.18;
+                hasWeekend = true;
+            }
+            sumMultiplier += mult;
+        }
+
+        double avg = Math.round((sumMultiplier / nights) * 100.0) / 100.0;
+        if (hasGoldenWeek) {
+            return new SeasonProfile(
+                    avg,
+                    zh ? "黄金周大促溢价" : "Holiday Peak",
+                    "high",
+                    zh ? "日期覆盖五一/国庆黄金周，热门房源通常上浮 55%–80%，建议尽早锁定"
+                            : "Dates span China holiday peak — rates typically rise 55%–80%. Book early."
+            );
+        }
+        if (hasSpringFestival) {
+            return new SeasonProfile(
+                    avg,
+                    zh ? "春节旺季上浮" : "Spring Festival Peak",
+                    "high",
+                    zh ? "处于春节出行高峰区间，酒店价格较平日上浮约 50% 左右"
+                            : "Spring Festival travel window — rates run ~50% above off-peak baseline."
+            );
+        }
+        if (hasSummer) {
+            return new SeasonProfile(
+                    avg,
+                    zh ? "暑期亲子旺季" : "Summer Peak",
+                    "warm",
+                    zh ? "暑期热门旅游档期，房源较紧张、每晚约上浮 25%–30%"
+                            : "High summer demand — nightly rates typically run 25%–30% higher."
+            );
+        }
+        if (hasWeekend) {
+            return new SeasonProfile(
+                    avg,
+                    zh ? "周末小幅上浮" : "Weekend Uplift",
+                    "warm",
+                    zh ? "包含周五/周六晚间，房价比工作日略高约 18%"
+                            : "Includes Friday/Saturday nights — rates typically run ~18% higher."
+            );
+        }
+        return new SeasonProfile(
+                avg,
+                zh ? "平日高性价比" : "Off-Peak Value",
+                "calm",
+                zh ? "工作日淡季窗口，房间选择充裕、价格处于友好区间"
+                        : "Mid-week off-peak dates — ample room availability and favorable nightly rates."
+        );
     }
 
     private int resolveLiveRecordPrice(
@@ -530,8 +905,15 @@ public class HotelPricingServiceImpl implements HotelPricingService {
         };
     }
 
-    private String buildTierReason(String hotelTier, String area) {
-        String loc = StringUtils.hasText(area) ? area : "the city center";
+    private String buildTierReason(String hotelTier, String area, boolean zh) {
+        String loc = StringUtils.hasText(area) ? area : (zh ? "市中心" : "the city center");
+        if (zh) {
+            return switch (hotelTier) {
+                case "economy" -> "位于" + loc + "的高性价比落脚点，地铁/公交接驳方便";
+                case "luxury" -> "位于" + loc + "的高端酒店，位置与服务体验俱佳";
+                default -> "位于" + loc + "的高分口碑酒店，适合步行串联周边玩法";
+            };
+        }
         return switch (hotelTier) {
             case "economy" -> "Smart value stay in " + loc + " with easy transit access";
             case "luxury" -> "Upscale service and prime location in " + loc;
@@ -539,7 +921,7 @@ public class HotelPricingServiceImpl implements HotelPricingService {
         };
     }
 
-    private SeasonProfile evaluateSeasonProfile(LocalDate startDate, int nights) {
+    private SeasonProfile evaluateSeasonProfile(LocalDate startDate, int nights, boolean zh) {
         double sumMultiplier = 0.0;
         boolean hasMajorHoliday = false;
         boolean hasSpringPeak = false;
@@ -573,40 +955,45 @@ public class HotelPricingServiceImpl implements HotelPricingService {
         if (hasMajorHoliday) {
             return new SeasonProfile(
                     avg,
-                    "Holiday Peak",
+                    zh ? "圣诞跨年高峰" : "Holiday Peak",
                     "high",
-                    "Dates span major year-end holidays — rates typically rise 70%–100%. Book early."
+                    zh ? "日期跨越年末节假日，房价通常上浮 70%–100%，建议尽早预订"
+                            : "Dates span major year-end holidays — rates typically rise 70%–100%. Book early."
             );
         }
         if (hasSpringPeak) {
             return new SeasonProfile(
                     avg,
-                    "Peak Season",
+                    zh ? "春季出行旺季" : "Peak Season",
                     "high",
-                    "Peak spring travel window — hotel rates typically run 35%–50% above baseline."
+                    zh ? "处于春季旅游高峰窗口，酒店价格通常高于基准 35%–50%"
+                            : "Peak spring travel window — hotel rates typically run 35%–50% above baseline."
             );
         }
         if (hasSummerPeak) {
             return new SeasonProfile(
                     avg,
-                    "Summer Peak",
+                    zh ? "暑期旅游旺季" : "Summer Peak",
                     "warm",
-                    "High summer demand — nightly rates typically run 25%–35% higher than off-peak."
+                    zh ? "暑期高需求档期，每晚房费通常较平日上浮 25%–35%"
+                            : "High summer demand — nightly rates typically run 25%–35% higher than off-peak."
             );
         }
         if (hasWeekend) {
             return new SeasonProfile(
                     avg,
-                    "Weekend Uplift",
+                    zh ? "周末小幅上浮" : "Weekend Uplift",
                     "warm",
-                    "Includes Friday/Saturday nights — rates typically run ~20% higher than weekdays."
+                    zh ? "包含周五/周六晚间，价格通常比工作日高约 20%"
+                            : "Includes Friday/Saturday nights — rates typically run ~20% higher than weekdays."
             );
         }
         return new SeasonProfile(
                 avg,
-                "Off-Peak Value",
+                zh ? "平日高性价比" : "Off-Peak Value",
                 "calm",
-                "Mid-week off-peak dates — ample room availability and favorable nightly rates."
+                zh ? "工作日错峰出行，房源充足且价格更友好"
+                        : "Mid-week off-peak dates — ample room availability and favorable nightly rates."
         );
     }
 
@@ -674,6 +1061,20 @@ public class HotelPricingServiceImpl implements HotelPricingService {
 
     private int roundToFive(int val) {
         return Math.max(45, ((val + 2) / 5) * 5);
+    }
+
+    private int roundToTen(int val) {
+        return Math.max(100, ((val + 5) / 10) * 10);
+    }
+
+    private String buildAmapUrl(String city, String name) {
+        String q = URLEncoder.encode((city + " " + name).trim(), StandardCharsets.UTF_8);
+        return "https://uri.amap.com/search?keyword=" + q;
+    }
+
+    private String buildCtripUrl(String city, String name) {
+        String q = URLEncoder.encode((city + " " + name).trim(), StandardCharsets.UTF_8);
+        return "https://hotels.ctrip.com/hotels/list?keyword=" + q;
     }
 
     private String buildGoogleMapsUrl(String city, String name) {

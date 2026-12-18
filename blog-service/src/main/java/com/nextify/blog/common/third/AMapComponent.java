@@ -37,6 +37,7 @@ public class AMapComponent {
     private static final String WEATHER_CACHE_PREFIX = "trip:weather:v1:";
     private static final String HOTEL_CACHE_PREFIX = "trip:amap:hotels:v2:";
     private static final String LOC_CACHE_PREFIX = "trip:amap:loc:v1:";
+    private static final String REGION_CACHE_PREFIX = "trip:region:cn:v1:";
 
     @Resource
     private RestTemplate restTemplate;
@@ -88,6 +89,60 @@ public class AMapComponent {
 
         // ==== 3. 保底 ====
         return baseAddress;
+    }
+
+    /**
+     * 判断目的地是否属于中国大陆行政区（排除港澳台 81/82/71 与国家级 100000）
+     */
+    public boolean isMainlandChinaDistrict(String destination) {
+        if (!StringUtils.hasText(destination)) {
+            return false;
+        }
+        String normalizedCity = destination.trim().replaceAll("\\s+", "");
+        if (!StringUtils.hasText(normalizedCity)) {
+            return false;
+        }
+        String cacheKey = REGION_CACHE_PREFIX + DigestUtil.md5Hex(normalizedCity.toLowerCase());
+        try {
+            String cached = stringRedisTemplate.opsForValue().get(cacheKey);
+            if ("1".equals(cached)) {
+                return true;
+            }
+            if ("0".equals(cached)) {
+                return false;
+            }
+        } catch (Exception e) {
+            log.debug("读取高德行政区缓存失败, city={}: {}", normalizedCity, e.getMessage());
+        }
+
+        boolean isMainland = false;
+        try {
+            String districtJson = restTemplate.getForObject(DISTRICT_URL, String.class, normalizedCity, KEY);
+            if (StringUtils.hasText(districtJson)) {
+                JsonNode root = objectMapper.readTree(districtJson);
+                if ("1".equals(root.path("status").asText())) {
+                    JsonNode districts = root.path("districts");
+                    if (districts.isArray() && !districts.isEmpty()) {
+                        String adcode = districts.get(0).path("adcode").asText("").trim();
+                        isMainland = adcode.matches("\\d{6}")
+                                && !"100000".equals(adcode)
+                                && !adcode.startsWith("71")
+                                && !adcode.startsWith("81")
+                                && !adcode.startsWith("82");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("高德行政区判断失败, city={}: {}", normalizedCity, e.getMessage());
+            return false;
+        }
+
+        try {
+            stringRedisTemplate.opsForValue().set(cacheKey, isMainland ? "1" : "0", 7L, TimeUnit.DAYS);
+        } catch (Exception ignored) {
+            // ignore
+        }
+        return isMainland;
     }
 
     /**

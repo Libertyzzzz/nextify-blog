@@ -29,6 +29,8 @@ public class TripHotelVO {
     private String ctripUrl;
     private String googleMapsUrl;
     private String bookingUrl;
+    private String region;
+    private String currency;
 
     public TripHotelVO(
             String id,
@@ -68,5 +70,7 @@ public class TripHotelVO {
         this.ctripUrl = bookingUrl;
         this.googleMapsUrl = googleMapsUrl;
         this.bookingUrl = bookingUrl;
+        this.region = "global";
+        this.currency = "USD";
     }
 }
