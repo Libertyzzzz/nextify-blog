@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Deque;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -32,6 +33,7 @@ public class SitemapController {
     private static final DateTimeFormatter RFC_1123 = DateTimeFormatter.RFC_1123_DATE_TIME;
     private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]+>");
     private static final Pattern MD_SYNTAX_PATTERN = Pattern.compile("[#*>_`~\\[\\]()!]");
+    private static final Pattern NON_ASCII_ALNUM = Pattern.compile("[^a-z0-9]+");
 
     @Autowired
     private BlogArticleService articleService;
@@ -90,10 +92,10 @@ public class SitemapController {
         appendStaticUrl(xml, baseUrl + "/resources", "0.7", "monthly");
         appendStaticUrl(xml, baseUrl + "/shred", "0.7", "monthly");
 
-        // Published articles (canonical route: /post/{id})
+        // Published articles (canonical route: /notes/{id}[-slug])
         for (BlogArticle article : articles) {
             xml.append("  <url>\n");
-            xml.append("    <loc>").append(baseUrl).append("/post/").append(article.getId()).append("</loc>\n");
+            xml.append("    <loc>").append(baseUrl).append(buildArticlePath(article.getId(), article.getTitle())).append("</loc>\n");
             if (article.getUpdateTime() != null) {
                 xml.append("    <lastmod>").append(article.getUpdateTime().format(DATE_TIME_FORMATTER)).append("</lastmod>\n");
             } else if (article.getCreateTime() != null) {
@@ -145,7 +147,7 @@ public class SitemapController {
         xml.append("    <lastBuildDate>").append(RFC_1123.format(lastBuild)).append("</lastBuildDate>\n");
 
         for (BlogArticle article : articles) {
-            String postUrl = baseUrl + "/post/" + article.getId();
+            String postUrl = baseUrl + buildArticlePath(article.getId(), article.getTitle());
             LocalDateTime pubDt = article.getCreateTime() != null ? article.getCreateTime() : article.getUpdateTime();
             String desc = article.getSummary();
             if (desc == null || desc.trim().isEmpty()) {
@@ -180,6 +182,28 @@ public class SitemapController {
                 .cacheControl(CacheControl.maxAge(30, TimeUnit.MINUTES).cachePublic())
                 .header("X-Robots-Tag", "noindex, follow")
                 .body(xml.toString());
+    }
+
+    private static String buildArticlePath(Long id, String title) {
+        String slug = slugifyAsciiTitle(title);
+        return slug.isEmpty() ? "/notes/" + id : "/notes/" + id + "-" + slug;
+    }
+
+    private static String slugifyAsciiTitle(String title) {
+        if (title == null) {
+            return "";
+        }
+        String s = NON_ASCII_ALNUM.matcher(title.trim().toLowerCase(Locale.ROOT)).replaceAll("-");
+        s = s.replaceAll("^-+|-+$", "");
+        if (s.length() > 50) {
+            s = s.substring(0, 50);
+            int lastDash = s.lastIndexOf('-');
+            if (lastDash > 0) {
+                s = s.substring(0, lastDash);
+            }
+            s = s.replaceAll("-+$", "");
+        }
+        return s.length() >= 2 ? s : "";
     }
 
     private static String escapeXml(String raw) {
